@@ -102,8 +102,7 @@ const panels = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><r
       const toolState = await overlay.innerText();
       await drawing(); assert.equal(await page.getByRole('group', { name: 'Active workflow actions', exact: true }).count(), 0);
       await page.keyboard.press('Escape'); await page.keyboard.press('Enter'); await box();
-      assert.equal(await overlay.innerText(), toolState, `${name} unfinished group retained`);
-      assert.equal(await apply().isDisabled(), true);
+      assert.equal(await actions.count(),0, `${name} unfinished group cancelled on navigation`);
       await tool('Select').click(); assert.equal(await actions.count(), 0);
       await tool(name).click(); assert.equal(await overlay.innerText(), toolState, 'tool close/reopen does not implicitly finish');
       await viewport().getByRole('button', { name: 'Fit', exact: true }).click();
@@ -112,11 +111,13 @@ const panels = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><r
       await viewport().getByRole('button', { name: 'Fit', exact: true }).click();
       assert.equal(await boxSvg.getAttribute('viewBox'), view);
       await finish('OK').focus(); await page.keyboard.press('Enter');
-      assert.equal(await actions.count(), 0, 'finished controls disappear');
+      assert.ok(await finish('OK').isVisible(), 'empty Finish keeps the draft open');
+      await edge(0); await edge(4); await finish('OK').click();
+      assert.equal(await actions.count(),0);
       await undo().click();
       assert.equal(await actions.count(), 0, 'Undo retains the existing Select tool');
       await tool(name).click();
-      assert.equal(await finish('OK').isVisible(), true, 'one Undo restores group');
+      assert.equal(await finish('OK').isVisible(), true, 'new draft available after Undo');
       await redo().click(); assert.equal(await finish('OK').count(), 0, 'one Redo finishes group');
     }
     passed.push('W/S incomplete Finish, tool exit/reopen, module switch isolation and single-step Finish Undo/Redo');
@@ -173,7 +174,8 @@ const panels = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><r
     assert.equal(await apply().isEnabled(), true); await apply().click();
     assert.equal(await finish('OK').isVisible(), true);
     assert.ok(await page.locator('.notice:not(.inline-notice)').count() > 0);
-    await undo().click(); assert.equal(await apply().isDisabled(), true, 'failed Apply creates no extra Undo entry');
+    await undo().click(); assert.equal(await actions.count(),0);
+    assert.equal(await tool('W').count(),0,'failed Apply adds no transition before undoing PM approval');
     passed.push('incomplete Wall Apply preserves validation, active group and Undo boundary');
 
     await prepare(); await tool('TB').click();

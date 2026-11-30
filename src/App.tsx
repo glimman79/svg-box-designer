@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { ChangeEvent, PointerEvent } from 'react';
 import { BoxSketchLayer, previewContours, sourceHits } from './app/BoxSketchLayer';
-import { appliedGeometryInputs, currentBoxGeometrySnapshot, hasImportedSource, IMPORTED_SOURCE, isSourceApproved,
+import { getBoxScope, appliedGeometryInputs, currentBoxGeometrySnapshot, hasImportedSource, IMPORTED_SOURCE, isSourceApproved,
   needsBoxGeometryApply, sourceStatus, validateDrawingApproval } from './app/boxSources';
 import { flushSync } from 'react-dom';
 import { exportLabeledSvg, formatImportDiagnosticMessage, getEdgeAssignmentDisplayLabels, parseSvgDocument } from './svgUtils';
@@ -32,9 +32,9 @@ import { validateGeometryAuthoring } from './app/authoringRelationships';
 import { buildGeneratedWGeometryItems } from './app/wallGeometry';
 import { shouldShowFingerJointTabControl } from './app/tabSizeControl';
 import { getWallAssignments, resolveTBRoleForPanel, validateWallAuthoringForApply } from './app/wallAuthoring';
-import { finishWallGroupWithTrailingCleanup, startWallGroupWorkflow } from './app/wallWorkflow';
-import { finishSGroupWithTrailingCleanup, getDefaultSlotRole, manualAddSWorkflow, startSGroupWorkflow } from './app/sWorkflow';
-import { buildTBDisplayLabelAliasMap, finishTBGroupWithTrailingCleanup, getSharedTBEdgeProperties, startTBGroupWorkflow } from './app/tbWorkflow';
+import { startWallGroupWorkflow } from './app/wallWorkflow';
+import { getDefaultSlotRole, startSGroupWorkflow } from './app/sWorkflow';
+import { buildTBDisplayLabelAliasMap, getSharedTBEdgeProperties, startTBGroupWorkflow } from './app/tbWorkflow';
 import { applyTabsToContour, buildInsetPanelContour, buildPanelGeometry, buildTabSegmentPlansByConnectionId, getPanelEdgeOperations, buildGeneratedTBGeometryItems, recalculateAutomaticTBFingerWidths, resolveTBThickness, validateCurrentTBEdgeCompatibility, validateGeneratedTBContributions } from './app/tbGeometry';
 import { buildPanelContainmentTree, createPanelManagerStateFromModel, DEFAULT_PANEL_THICKNESS_MM, validatePanelManagerState } from './app/panelManagerModel';
 import type { PanelEdgeOperation, TabSegmentPlan } from './app/tbGeometry';
@@ -46,6 +46,7 @@ import { getContourEdgePoints, validateClosedPanel } from './app/sharedPanelGeom
 import type { EdgeAssignmentBucket, EdgeRole, Point, SlotRole, SourceBounds, SvgDocumentModel, SvgEdge } from './svgUtils';
 import { DrawingWorkspace, initialDrawingViewBox, type DrawingInteractionBoundary } from './app/DrawingWorkspace';
 import { useCadWheelCapture } from './app/useCadWheelCapture';
+import { constructionMembers, finishConstructionSession } from './app/constructionSession';
 import { connectionGroups, constructionGroupField, type GroupTool } from './app/connectionGroups';
 import { useCadEscapeToolExit, useCadPanGesture } from './app/cadInteraction';
 import { projectDataEqual } from './app/projectDataEqual';
@@ -500,7 +501,9 @@ function ProjectWorkspace({ projectOwner, position }: {
   const [inspectedEntryId, setInspectedEntryId] = useState<string | null>(null);
   const [revealConnection, setRevealConnection] = useState<string | null>(null);
   const [requestedTool, setActiveTool] = useState<ActiveTool>('select');
-  const activeTool = working || requestedTool === 'PM' ? requestedTool : 'select';
+  const draft = position.constructionDraft;
+  const activeTool = requestedTool === 'TB' || requestedTool === 'W' || requestedTool === 'S'
+    ? draft?.tool ?? 'select' : working || requestedTool === 'PM' ? requestedTool : 'select';
   const [isPanelManagerModalOpen, setIsPanelManagerModalOpen] = useState(false);
   const [activePanelId, setActivePanelId] = useState<string | null>(null);
   const [activeHoleId, setActiveHoleId] = useState<string | null>(null);
@@ -514,6 +517,8 @@ function ProjectWorkspace({ projectOwner, position }: {
   const selectedConnection = displayConnectionId ? connections[displayConnectionId] ?? null : null;
   const selectConnectionForDisplayAndAssignment = (connectionId: string | null) => {
     if (renderEpoch !== projectOwner.getEpoch()) return;
+    const draft = projectOwner.getPublication().constructionDraft;
+    if (draft && (!connectionId || !constructionMembers(projectOwner.getBoxScope().box, draft, getBoxScope(projectOwner.getSnapshot()).box).includes(connectionId))) return;
     projectOwner.setBoxContext({ assignmentTargetConnectionId: connectionId, displayConnectionId: connectionId });
   };
   const selectedEdge = svgModel.edges.find((edge) => edge.id === selectedEdgeId) ?? null;
@@ -677,10 +682,10 @@ function ProjectWorkspace({ projectOwner, position }: {
     // Capture first, reset immediately: every outcome permits the same file again,
     // and late cleanup cannot clear the selection belonging to a newer import.
     input.value = '';
-    if (!file || projectOwner.getPublication().activeWorkspace !== 'construction') return;
+    if (!file || renderEpoch !== projectOwner.getEpoch() || projectOwner.getPublication().activeWorkspace !== 'construction') return;
     const token = importLock.acquire();
     if (!token) return;
-    // Acquiring import cancels a TB draft and invalidates its old input handlers.
+    // Acquiring import cancels a construction draft and invalidates its old input handlers.
     const transactions = renderEpoch === projectOwner.getEpoch() ? boxTransactions
       : createBoxTransactionAdapter(projectOwner, projectOwner.getEpoch());
     try {
@@ -711,36 +716,53 @@ function ProjectWorkspace({ projectOwner, position }: {
 
   const handleImportWithError = (event: ChangeEvent<HTMLInputElement>) => { void handleImport(event); };
 
-  const commitConstruction = (label: string, prepare: (before: BoxStateSource) => BoxStateSource, boundary?: 'beginTB' | 'finishTB', transactions = boxTransactions) => {
-    const transact = boundary === 'beginTB' ? transactions.beginTBDraft : boundary === 'finishTB' ? transactions.finishTBDraft
-      : (prepare: (before: BoxStateSource) => BoxStateSource) => transactions.transact(label, prepare);
-    const result = transact(before => {
+  const commitConstruction = (label: string, prepare: (before: BoxStateSource) => BoxStateSource, boundary?: GroupTool | 'finish', transactions = boxTransactions) => {
+    const prepareCurrent = (before: BoxStateSource) => {
       if (before.svgModel !== svgModel) throw new Error('Select a current SVG source.');
       if (!projectOwner.getBoxScope().working) throw new Error('Apply Panel Manager and choose an approved source before using workflow tools.');
       return prepare(before);
-    });
+    };
+    const result = boundary === 'finish' ? transactions.finishConstructionDraft(label, prepareCurrent)
+      : boundary ? transactions.beginConstructionDraft(boundary, prepareCurrent) : transactions.transact(label, prepareCurrent);
     reportBoxResult(result, `Unable to complete ${label}.`);
     return result.outcome === 'accepted';
   };
 
-  const createLabel = (prefix: LabelPrefix) => commitConstruction(`Add ${prefix} connection`, before => {
-    if (prefix === 'S') {
-      const next = manualAddSWorkflow(before.connections, before.activeSGroup);
-      return { ...before, connections: next.connections, activeSGroup: next.activeSGroup,
-        assignmentTargetConnectionId: next.selectedLabelId, displayConnectionId: next.selectedLabelId };
-    }
-    const id = getNextLabel(prefix, Object.keys(before.connections));
-    const properties = prefix === 'TB' ? getSharedTBEdgeProperties(before.connections, defaultConnectionProperties.TB) : undefined;
-    return { ...before, connections: { ...before.connections, [id]: createConnectionDefinition(id, prefix, properties) },
-      assignmentTargetConnectionId: id, displayConnectionId: id };
-  });
+  const createLabel = (prefix: LabelPrefix) => {
+    if (renderEpoch !== projectOwner.getEpoch()) return;
+    const id = getNextLabel(prefix, Object.keys(projectOwner.getBoxScope().box.connections));
+    const tool = prefix === 'TB' || prefix === 'W' || prefix === 'S' ? prefix : undefined;
+    const draft = projectOwner.getPublication().constructionDraft;
+    const live = projectOwner.getBoxScope().box;
+    const accepted = getBoxScope(projectOwner.getSnapshot()).box;
+    // An untouched toolbar placeholder gives way to the first standalone Add.
+    // Once authoring has begun, Add and the original work share the same OK.
+    const group = tool && live[constructionGroupField[tool]];
+    const emptyStart = group && group.groupId === draft?.groupId && group.connectionIds.length === 1
+      && !accepted.connections[group.connectionIds[0]] && !live.connections[group.connectionIds[0]]?.hasAuthoredParameters
+      && live.edgeAssignments === accepted.edgeAssignments && Object.keys(live.connections).length === Object.keys(accepted.connections).length + 1;
+    const continueDraft = draft && draft.tool === tool && !emptyStart;
+    const transactions = !continueDraft && projectOwner.cancelConstructionDraft()
+      ? createBoxTransactionAdapter(projectOwner, projectOwner.getEpoch()) : boxTransactions;
+    const opened = commitConstruction(`Add ${prefix} connection`, before => {
+      const properties = prefix === 'TB' ? getSharedTBEdgeProperties(before.connections, defaultConnectionProperties.TB) : undefined;
+      return { ...before, connections: { ...before.connections, [id]: createConnectionDefinition(id, prefix, properties) },
+        assignmentTargetConnectionId: id, displayConnectionId: id };
+    }, continueDraft ? undefined : tool, transactions);
+    if (opened && tool) { setActiveTool(tool); setInspectedEntryId(null); }
+  };
 
-  const startGroup = (tool: 'TB' | 'W' | 'S') => {
-    const transactions = tool !== 'TB' && projectOwner.cancelTBDraft()
+  const startGroup = (tool: GroupTool) => {
+    if (renderEpoch !== projectOwner.getEpoch() || projectOwner.getPublication().constructionDraft?.tool === tool) return;
+    const transactions = projectOwner.cancelConstructionDraft()
       ? createBoxTransactionAdapter(projectOwner, projectOwner.getEpoch()) : boxTransactions;
     const accepted = commitConstruction(`Start ${tool} group`, before => {
       const field = constructionGroupField[tool];
-      if (before[field]?.isActive) return before;
+      const current = before[field];
+      if (current?.isActive && current.connectionIds.length) {
+        const id = current.connectionIds.at(-1)!;
+        return { ...before, displayConnectionId: id, assignmentTargetConnectionId: id };
+      }
       const next = tool === 'TB' ? startTBGroupWorkflow(before.connections, defaultConnectionProperties.TB)
         : tool === 'S' ? startSGroupWorkflow(before.connections) : startWallGroupWorkflow(before.connections);
       const group = 'activeTBGroup' in next ? next.activeTBGroup : 'activeWallGroup' in next ? next.activeWallGroup : next.activeSGroup;
@@ -752,41 +774,27 @@ function ProjectWorkspace({ projectOwner, position }: {
         workflowGroupOrder: { ...before.workflowGroupOrder,
           [group.groupId]: before.workflowGroupOrder[group.groupId] ?? getNextWorkflowGroupOrderIndex(before.workflowGroupOrder) },
       };
-    }, tool === 'TB' ? 'beginTB' : undefined, transactions);
+    }, tool, transactions);
     if (!accepted) return;
     setActiveTool(tool);
     const group = projectOwner.getBoxScope().box.activeTBGroup;
     if (tool === 'TB' && group) setExpandedTBGroups(current => ({ ...current, [group.groupId]: true }));
   };
 
-  const finishGroup = (tool: 'TB' | 'W' | 'S') => {
-    const accepted = commitConstruction(`Finish ${tool} group`, before => {
-      const { connections, edgeAssignments, assignmentTargetConnectionId } = before;
-      const cleared = { assignmentTargetConnectionId: null, displayConnectionId: null, selectedEdgeId: null };
-      if (tool === 'W') {
-        if (!before.activeWallGroup?.isActive) return before;
-        const next = finishWallGroupWithTrailingCleanup(before.activeWallGroup, connections, edgeAssignments);
-        return { ...before, ...cleared, ...next, completedWallGroups: [
-          ...before.completedWallGroups.filter(group => group.groupId !== next.activeWallGroup.groupId), next.activeWallGroup] };
-      }
-      if (tool === 'TB') {
-        if (!before.activeTBGroup?.isActive) return before;
-        const next = finishTBGroupWithTrailingCleanup(before.activeTBGroup, connections, edgeAssignments, assignmentTargetConnectionId, before.svgModel);
-        const appliedGeometryInputs = before.appliedGeometryInputs && next.removedConnectionId
-          ? { ...before.appliedGeometryInputs, connections: Object.fromEntries(Object.entries(before.appliedGeometryInputs.connections)
-            .filter(([id]) => id !== next.removedConnectionId)) } : before.appliedGeometryInputs;
-        return { ...before, ...cleared, connections: next.connections, activeTBGroup: next.activeTBGroup, appliedGeometryInputs,
-          completedTBGroups: [...before.completedTBGroups.filter(group => group.groupId !== next.activeTBGroup.groupId), next.activeTBGroup] };
-      }
-      if (!before.activeSGroup?.isActive) return before;
-      const next = finishSGroupWithTrailingCleanup(before.activeSGroup, connections, edgeAssignments, assignmentTargetConnectionId);
-      return { ...before, ...cleared, connections: next.connections, activeSGroup: next.activeSGroup };
-    }, tool === 'TB' ? 'finishTB' : undefined);
-    if (accepted) setActiveTool('select');
+  const finishGroup = (tool: GroupTool) => {
+    const draft = projectOwner.getPublication().constructionDraft;
+    if (draft?.tool !== tool || renderEpoch !== projectOwner.getEpoch()) return;
+    commitConstruction(`Finish ${tool} group`, before =>
+      finishConstructionSession(before, draft, getBoxScope(projectOwner.getSnapshot()).box), 'finish');
+    if (!projectOwner.getPublication().constructionDraft) {
+      setActiveTool('select');
+      setInspectedEntryId(null);
+    }
   };
 
   const openManufacturing = () => {
-    projectOwner.cancelTBDraft();
+    if (renderEpoch !== projectOwner.getEpoch()) return;
+    projectOwner.cancelConstructionDraft();
     const { panelManager } = projectOwner.getBoxScope().box;
     if (!panelManager.isApplied) {
       setErrorMessage('Apply Panel Manager before using workflow tools.');
@@ -796,36 +804,29 @@ function ProjectWorkspace({ projectOwner, position }: {
   };
 
   const handleToolClick = (tool: ActiveTool) => {
+    if (renderEpoch !== projectOwner.getEpoch()) return;
+    if (projectOwner.getPublication().constructionDraft?.tool === tool) return;
     setInspectedEntryId(null);
-    if (tool !== 'TB' && tool !== 'W' && tool !== 'S') projectOwner.cancelTBDraft();
-    const current = projectOwner.getBoxScope().box;
-    if (!current.panelManager.isApplied && !['select', 'PM'].includes(tool)) {
-      setErrorMessage('Apply Panel Manager before using workflow tools.');
+    if (tool === 'TB' || tool === 'S' || tool === 'W') {
+      startGroup(tool);
       return;
     }
-    if (tool === 'TB' || tool === 'S' || tool === 'W') {
-      const group = current[constructionGroupField[tool]];
-      if (!group?.isActive) {
-        startGroup(tool);
-        return;
-      }
-      const cancelled = tool !== 'TB' && projectOwner.cancelTBDraft();
-      const target = group.connectionIds.at(-1) ?? null;
-      if (cancelled) projectOwner.setBoxContext({ assignmentTargetConnectionId: target, displayConnectionId: target });
-      else selectConnectionForDisplayAndAssignment(target);
-      if (tool === 'TB') setExpandedTBGroups(current => ({ ...current, [group.groupId]: true }));
-      setErrorMessage('');
+    projectOwner.cancelConstructionDraft();
+    if (!projectOwner.getBoxScope().box.panelManager.isApplied && !['select', 'PM'].includes(tool)) {
+      setErrorMessage('Apply Panel Manager before using workflow tools.');
+      return;
     }
     setActiveTool(tool);
   };
 
   const closeBoxTool = () => {
-    projectOwner.cancelTBDraft();
+    if (renderEpoch !== projectOwner.getEpoch()) return;
+    const cancelled = projectOwner.cancelConstructionDraft();
     pointerEpoch.current = -1;
     cancelCanvasPan();
     setInspectedEntryId(null);
     setActiveTool('select');
-    projectOwner.setBoxContext({ assignmentTargetConnectionId: null, displayConnectionId: null, selectedEdgeId: null });
+    if (!cancelled) projectOwner.setBoxContext({ assignmentTargetConnectionId: null, displayConnectionId: null, selectedEdgeId: null });
     setActivePanelId(null);
     setActiveHoleId(null);
     setHoveredProfileOffsetProfileId(null);
@@ -837,6 +838,11 @@ function ProjectWorkspace({ projectOwner, position }: {
   useCadEscapeToolExit(activeWorkspace === 'construction' && !importLock.isImporting && !isClearDialogOpen, () => {
     if (isPanelManagerModalOpen) { setIsPanelManagerModalOpen(false); setActiveTool('PM'); return; }
     if (sourceChoices.length) { setSourceChoices([]); setHoverSources([]); return; }
+    const editor = document.activeElement;
+    if (draft && editor instanceof HTMLInputElement && editor.type === 'number') {
+      editor.blur();
+      return;
+    }
     closeBoxTool();
   });
 
@@ -845,13 +851,7 @@ function ProjectWorkspace({ projectOwner, position }: {
     ? connectionGroups(box, groupTool).find(group => group.connectionIds.includes(displayConnectionId)) : undefined;
   const selectedBoxEntry = project.chronology?.find(entry => entry.kind === activeTool && entry.sourceId === sourceId
     && (entry.groupId ? entry.groupId === displayedGroup?.groupId : !entry.connectionId || entry.connectionId === displayConnectionId));
-  const inspecting = selectedBoxEntry && inspectedEntryId === selectedBoxEntry.id && groupTool ? selectedBoxEntry : undefined;
-  const inspectorMembers = inspecting ? new Set(displayedGroup?.connectionIds ?? [displayConnectionId]) : null;
-  // Outside History, standalone Add may be selected while a session is still open.
-  const finishAuthoring = displayedGroup ? displayedGroup.isActive : !inspecting && groupTool && box[constructionGroupField[groupTool]]?.isActive;
-  const activeWorkflowFinish = groupTool && finishAuthoring
-    ? { label: 'OK', onClick: () => finishGroup(groupTool) }
-    : groupTool && (inspecting || displayedGroup) ? { label: 'OK', onClick: closeBoxTool } : null;
+  const inspectorMembers = draft ? new Set(constructionMembers(box, draft, getBoxScope(project).box)) : null;
 
   // Placement only: keep the existing command availability and acceptance boundaries.
   const hasContextualGeometryActions = activeTool === 'TB' || activeTool === 'W'
@@ -861,12 +861,13 @@ function ProjectWorkspace({ projectOwner, position }: {
     before => removeConstructionAssignment(before, edgeId, id));
 
   const assignSelectedLabelToEdge = (edgeId: string) => {
+    if (renderEpoch !== projectOwner.getEpoch()) return;
     const current = projectOwner.getBoxScope().box;
     if (svgModel !== current.svgModel || !current.svgModel.edges.some(edge => edge.id === edgeId)) {
       setErrorMessage('Select a current source edge.');
       return;
     }
-    const id = current.svgModel.drawingSource && (activeTool === 'select' || activeTool === 'PM')
+    const id = (activeTool !== 'TB' && activeTool !== 'W' && activeTool !== 'S')
       ? null : current.assignmentTargetConnectionId;
     const assigned = activeTool === 'W' ? getBucketEdgeAssignment(current.edgeAssignments[edgeId])?.connectionId
       : resolveAssignedTBOrSConnectionIdForEdge(current.edgeAssignments, edgeId, activeTool === 'S' ? 'S' : activeTool === 'TB' ? 'TB' : undefined);
@@ -922,9 +923,8 @@ function ProjectWorkspace({ projectOwner, position }: {
         activeSGroup, assignmentTargetConnectionId, displayConnectionId, selectedEdgeId, workflowGroupOrder,
         projectSettings, lastAppliedManufacturingSettings } = before;
       if (!panelManager.isApplied) throw new Error('Apply Panel Manager before applying or exporting workflow geometry.');
-      if (projectOwner.getPublication().tbDraft && activeTBGroup?.isActive) {
-        finishTBGroupWithTrailingCleanup(activeTBGroup, before.connections, edgeAssignments, assignmentTargetConnectionId, svgModel);
-      }
+      const draft = projectOwner.getPublication().constructionDraft;
+      if (draft) finishConstructionSession(before, draft, getBoxScope(projectOwner.getSnapshot()).box, true);
       const generated = evaluateAppliedGeometry(before, panelCompositionAuthorityMode, selectAppliedSnapshot);
       const { connections: nextConnections, tbGeneratedItems, wGeneratedItems, sGeneratedItems,
         items: nextGeneratedGeometryItems } = generated;
@@ -949,12 +949,13 @@ function ProjectWorkspace({ projectOwner, position }: {
       const appliedInputs = appliedGeometryInputs(before, nextConnections);
       const settings = haveProjectSettingsChanged(projectSettings, lastAppliedManufacturingSettings)
         ? projectSettings : lastAppliedManufacturingSettings;
-      if (!panelManager.needsGeometryApply && !before.dependencyDiagnostics?.length && before.appliedGeometryInputs
+      if (!before.constructionNeedsApply && !panelManager.needsGeometryApply && !before.dependencyDiagnostics?.length && before.appliedGeometryInputs
         && projectDataEqual(appliedInputs, before.appliedGeometryInputs)
         && snapshot === before.generatedGeometrySnapshot && settings === lastAppliedManufacturingSettings
         && projectDataEqual(nextConnections, before.connections)) return before;
       return { ...before, connections: nextConnections, generatedGeometrySnapshot: snapshot, lastAppliedManufacturingSettings: settings,
         ...(svgModel.drawingSource && { generatedGeometryDrawingRevision: svgModel.drawingSource.geometryRevision }),
+        ...(before.constructionNeedsApply && { constructionNeedsApply: undefined }),
         appliedGeometryInputs: appliedInputs,
         dependencyDiagnostics: [],
         ...(panelManager.needsGeometryApply && { panelManager: { ...panelManager, needsGeometryApply: false } }) };
@@ -1120,8 +1121,9 @@ function ProjectWorkspace({ projectOwner, position }: {
     commitConstruction(`Edit ${id} properties`, before => editConstructionProperties(before, id, edit));
 
   const exportSvg = () => {
-    if (projectOwner.getPublication().tbDraft) {
-      setErrorMessage('Finish the TB group with OK or cancel it before exporting.');
+    const draft = projectOwner.getPublication().constructionDraft;
+    if (draft) {
+      setErrorMessage(`Finish the ${draft.tool} group with OK or cancel it before exporting.`);
       return;
     }
     // Export after Apply is clean laser geometry; export before Apply remains label/reference export.
@@ -1590,16 +1592,24 @@ function ProjectWorkspace({ projectOwner, position }: {
   );
 
   const inspectSource = (id: string) => {
-    if (!projectOwner.selectBoxSource(id)) return;
+    if (renderEpoch !== projectOwner.getEpoch() || !projectOwner.selectBoxSource(id)) return;
     invalidateInteractions();
     setActiveTool(projectOwner.getBoxScope().working ? 'select' : 'PM');
   };
   const sourceLabel = (id: string) => sketchDefinitions.find(d => d.operation.id === id)?.sketch.name ?? 'Imported SVG';
   const openBoxEntry = (requested: BoxChronologyEntry) => {
     const entry = projectOwner.getSnapshot().chronology?.find(e => e.id === requested.id);
-    if (!entry || entry.kind === 'sketch' || !canNavigate()) return;
+    if (renderEpoch !== projectOwner.getEpoch() || !entry || entry.kind === 'sketch' || !canNavigate()) return;
+    const draft = projectOwner.getPublication().constructionDraft;
+    if (draft && draft.sourceId === entry.sourceId && draft.tool === entry.kind
+      && draft.groupId === entry.groupId && draft.connectionId === entry.connectionId) {
+      setInspectedEntryId(entry.id);
+      return;
+    }
     if (activeWorkspace !== 'construction' && !projectOwner.navigate('construction', leaveWorkspace)) return;
-    if (!projectOwner.selectBoxSource(entry.sourceId)) return;
+    if (projectOwner.getBoxScope().id !== entry.sourceId) {
+      if (!projectOwner.selectBoxSource(entry.sourceId)) return;
+    } else projectOwner.cancelConstructionDraft();
     invalidateInteractions();
     setInspectedEntryId(entry.id);
     const scope = projectOwner.getBoxScope();
@@ -1608,12 +1618,20 @@ function ProjectWorkspace({ projectOwner, position }: {
     const group = (entry.kind === 'TB' || entry.kind === 'W' || entry.kind === 'S')
       && connectionGroups(scope.box, entry.kind).find(g => g.groupId === entry.groupId);
     const member = group ? group.connectionIds.find(id => scope.box.connections[id]) : entry.connectionId;
-    projectOwner.setBoxContext({ assignmentTargetConnectionId: member ?? null, displayConnectionId: member ?? null, selectedEdgeId: null });
+    if (entry.kind === 'TB' || entry.kind === 'W' || entry.kind === 'S') {
+      if (!member) return;
+      const transactions = createBoxTransactionAdapter(projectOwner, projectOwner.getEpoch());
+      const result = transactions.beginConstructionDraft(entry.kind, before => ({ ...before,
+        assignmentTargetConnectionId: member, displayConnectionId: member, selectedEdgeId: null }));
+      reportBoxResult(result, 'Unable to reopen this operation.');
+    } else {
+      projectOwner.setBoxContext({ assignmentTargetConnectionId: null, displayConnectionId: null, selectedEdgeId: null });
+    }
     setInspectedEntryId(entry.id);
     if (entry.kind === 'TB' || entry.kind === 'S') setRevealConnection(member ?? null);
   };
 
-  const canNavigate = () => !isClearDialogOpen && !importLock.isImporting && session === projectOwner.getPublication().session;
+  const canNavigate = () => renderEpoch === projectOwner.getEpoch() && !isClearDialogOpen && !importLock.isImporting && session === projectOwner.getPublication().session;
   const leaveWorkspace = (source: SupportedWorkspace) => {
     setHoverSources([]);
     setSourceChoices([]);
@@ -1647,7 +1665,7 @@ function ProjectWorkspace({ projectOwner, position }: {
         onClear={requestClearProject}
         focusClearOnMount={session.startRevision > 0}
         onDrawingToolsHostChange={setDrawingToolsHost}
-        canExport={!projectOwner.getPublication().tbDraft && working && !isProjectLocked && !needsGeometryApply && !box.dependencyDiagnostics?.length && Object.keys(edgeAssignments).length > 0}
+        canExport={!projectOwner.getPublication().constructionDraft && working && !isProjectLocked && !needsGeometryApply && !box.dependencyDiagnostics?.length && Object.keys(edgeAssignments).length > 0}
         history={{ canUndo: history.undo.length > 0 || pendingProfileSegment, canRedo: history.redo.length > 0,
           onUndo: () => runHistoryCommand('undo'), onRedo: () => runHistoryCommand('redo') }}
       />
@@ -1730,10 +1748,10 @@ function ProjectWorkspace({ projectOwner, position }: {
                 <button className="toolbar-button" type="button" onClick={finishPanelManager} disabled={!panelManager.isApplied}>OK</button>
               </> : <>
                 <button className="toolbar-button primary" type="button" onClick={applyPanelPaths} disabled={isProjectLocked || !hasApplyInputs}>Apply</button>
-                {activeWorkflowFinish && <button className="toolbar-button" type="button"
-                  onClick={activeWorkflowFinish.onClick} disabled={isProjectLocked}
-                  title={`OK · ${activeTool} Group`}>{activeWorkflowFinish.label}</button>}
-                {activeTool === 'TB' && <button className="toolbar-button" type="button" onClick={closeBoxTool}>Cancel</button>}
+                {groupTool && <button className="toolbar-button" type="button"
+                  onClick={() => finishGroup(groupTool)} disabled={isProjectLocked}
+                  title={`OK · ${activeTool} Group`}>OK</button>}
+                {groupTool && <button className="toolbar-button" type="button" onClick={closeBoxTool}>Cancel</button>}
               </>}
             </div>
           )}

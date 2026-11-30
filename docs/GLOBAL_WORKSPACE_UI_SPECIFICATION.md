@@ -1,5 +1,7 @@
 # Laser Program — Global Workspace UI Specification
 
+The review branch extends the TB draft contract to W, S and edits opened from History. The earlier W/S resumable policy below describes legacy accepted work. User browser acceptance of the shared lifecycle is pending. [Construction transaction contract](BOX_CONSTRUCTION_TRANSACTIONS.md)
+
 ## Approved correction target — History groups, diagnostics, OK and Escape (updated 2026-11-26)
 
 **Grouped History and tool exit are implemented and automatically tested on the review branch. User browser acceptance is pending. Per-operation diagnostics and dependency regeneration remain planned.**

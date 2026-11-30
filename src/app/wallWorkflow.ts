@@ -28,17 +28,22 @@ export const startWallGroupWorkflow = (connections: ConnectionMap) => {
 };
 
 /** The production Wall edge-click command. Tests use this same command rather than recreating UI behavior. */
-export const authorWallEdge = (model: SvgDocumentModel, assignments: EdgeAssignmentRecord,
-  connections: ConnectionMap, group: ActiveWallGroup, connectionId: string, edgeId: string) => {
+export const assignWallEdge = (model: SvgDocumentModel, assignments: EdgeAssignmentRecord,
+  connections: ConnectionMap, connectionId: string, edgeId: string) => {
   const authored = getWallAssignments(model, assignments, connectionId);
   if (authored.length >= 2) throw new Error(`${connectionId} is complete.`);
   const bucket = toEdgeAssignmentBucket(assignments[edgeId]) ?? {};
   if (bucket.edgeAssignment) throw new Error('This edge already has a TB assignment.');
   const role = authored.length === 0 ? 'A' : complementaryWallRole(authored[0].role);
-  const nextAssignments = normalizeWallConnection(model, {
+  return normalizeWallConnection(model, {
     ...assignments,
     [edgeId]: { ...bucket, edgeAssignment: { connectionId, edgeRole: role } },
   }, connections, connectionId);
+};
+
+export const authorWallEdge = (model: SvgDocumentModel, assignments: EdgeAssignmentRecord,
+  connections: ConnectionMap, group: ActiveWallGroup, connectionId: string, edgeId: string) => {
+  const nextAssignments = assignWallEdge(model, assignments, connections, connectionId, edgeId);
   const complete = getWallAssignments(model, nextAssignments, connectionId).length === 2;
   if (!complete) return { assignments: nextAssignments, connections, activeWallGroup: group, selectedLabelId: connectionId };
   const candidate = following(connectionId)!;

@@ -49,6 +49,10 @@ function harness(initial=api.makePopulatedProjectState()) {
   context.parseViewBox=()=>({x:0,y:0,width:100,height:100});
   for(const name of ['getNextWorkflowGroupOrderIndex','reportBoxResult','closeBoxTool','recalculateBoxConnections','selectAppliedSnapshot','acceptDefaultPanelThickness','openManufacturing','toggleProfileOffsetProfile','haveProjectSettingsChanged','invalidateInteractions','traverse','updateProjectSettings','updatePanelThickness','applyPanelManager','applyPanelPaths','selectConnectionForDisplayAndAssignment','commitConstruction','startGroup','finishGroup','handleToolClick','getNextLabel',
     'cloneDefaultProperties','createConnectionDefinition','createLabel','assignSelectedLabelToEdge','clearEdgeLabel','updateAssignedRole','updateConnectionProperties','handleImport']) context[name]=production(name,context);
+  context.selectConnection = id => {
+    context.setActiveTool(projectOwner.getBoxScope().box.connections[id]?.prefix ?? 'TB');
+    context.selectConnectionForDisplayAndAssignment(id);
+  };
   context.undoLastEdit=()=>context.traverse('undo');
   context.redoLastEdit=()=>context.traverse('redo');
   return {projectOwner,context,state,lockHarness};

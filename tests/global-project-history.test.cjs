@@ -498,10 +498,10 @@ test('TB draft cancellation preserves the full 30-transition tape, Redo, Sketch/
   c.startGroup('TB'); c.assignSelectedLabelToEdge('panel-a-edge-0');
   const stale=api.createBoxTransactionAdapter(owner,owner.getEpoch());
   const attempt=owner.getAttempt();
-  owner.cancelTBDraft();
+  owner.cancelConstructionDraft();
   assert.equal(owner.isCurrent(attempt),false);
   assert.equal(stale.transact('late edge',b=>api.assignConstructionEdge(b,'panel-b-edge-0','TB1')).outcome,'rejected');
-  assert.equal(stale.finishTBDraft(b=>({...b})).outcome,'rejected');
+  assert.equal(stale.finishConstructionDraft('Finish TB group',b=>({...b})).outcome,'rejected');
   assert.equal(owner.getSnapshot(),accepted); assert.equal(owner.getHistory(),tape);
   assert.equal(owner.getSnapshot().chronology,accepted.chronology);
   c.redoLastEdit(); assert.equal(owner.getSnapshot().box.projectSettings.kerfMm,.34);
@@ -530,7 +530,7 @@ test('TB drafts cannot survive workspace navigation, source selection, restore, 
     if(exit==='import') owner.beginBoxImport();
     if(exit==='tool') c.handleToolClick('W');
     if(exit==='clear') owner.clearProject();
-    assert.equal(owner.getPublication().tbDraft,null,exit);
+    assert.equal(owner.getPublication().constructionDraft?.tool,exit==='tool'?'W':undefined,exit);
     assert.equal(owner.getSnapshot().box.connections.TB1,undefined,exit);
     assert.equal(owner.getSnapshot().chronology.some(e=>e.kind==='TB'),false,exit);
     if(exit==='source') assert.equal(owner.getSnapshot().box,before.box,exit);
@@ -547,7 +547,7 @@ test('legacy accepted active TB rows retain their original identities on admissi
   assert.ok(row);
   const admitted=api.createGlobalProjectHistory(saved);
   assert.equal(admitted.getSnapshot().chronology.find(e=>e.id===row.id),row);
-  assert.equal(admitted.cancelTBDraft(),false);
+  assert.equal(admitted.cancelConstructionDraft(),false);
   assert.equal(admitted.getSnapshot().box,saved.box);
 });
 
@@ -563,7 +563,7 @@ test('source replacement after accepted TB Apply resets its input stamp and trav
   const result=api.createBoxTransactionAdapter(owner,owner.getEpoch()).replaceSource(token,
     {...accepted.box.svgModel,content:'<svg/>'},accepted.box.panelManager);
   assert.equal(result.outcome,'accepted',result.error?.message);
-  assert.equal(owner.getPublication().tbDraft,null);
+  assert.equal(owner.getPublication().constructionDraft,null);
   assert.equal(owner.getSnapshot().box.connections.TB2,undefined);
   assert.equal(owner.getSnapshot().box.appliedGeometryInputs,undefined);
   assert.equal(owner.getSnapshot().box.dependencyDiagnostics,undefined);

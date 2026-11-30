@@ -118,18 +118,31 @@ test('imported SVG Panel Manager rejects unequal TB edges without publishing and
     .filter(profile=>profile.operationId==='operation:TB:TB1').length,2);
 });
 
+test('legacy accepted incomplete S blocks Panel Manager regeneration and preserves Redo', () => {
+  const initial=api.makePopulatedProjectState();
+  delete initial.box.edgeAssignments['panel-b-edge-3'];
+  const {context:c,projectOwner:owner}=harness(initial);
+  c.updatePanelThickness('panel-a',5);
+  c.updatePanelThickness('panel-a',6); c.undoLastEdit();
+  const before=owner.getSnapshot(), history=owner.getHistory();
+  c.applyPanelManager();
+  assert.match(c.errorMessage,/one S-A edge and one S-B edge/);
+  assert.equal(owner.getSnapshot(),before); assert.equal(owner.getHistory(),history);
+  assert.ok(history.redo.length);
+});
+
 test('production TB/W/S completion, workflow creation and restoration retain authoring/order without implicit geometry Apply',()=>{
   const {projectOwner:owner,context:c}=harness(); const before=owner.getSnapshot(), generated=before.box.generatedGeometrySnapshot;
-  c.finishGroup('TB'); assert.equal(owner.getSnapshot().box.activeTBGroup.isActive,false);
-  c.finishGroup('S'); assert.equal(owner.getSnapshot().box.activeSGroup.isActive,false);
-  c.finishGroup('W'); assert.equal(owner.getSnapshot().box.activeWallGroup.isActive,false);
+  c.startGroup('TB'); c.finishGroup('TB'); assert.equal(owner.getSnapshot().box.activeTBGroup.isActive,false);
+  c.startGroup('S'); c.finishGroup('S'); assert.equal(owner.getSnapshot().box.activeSGroup.isActive,false);
+  c.startGroup('W'); c.finishGroup('W'); assert.equal(owner.getSnapshot().box.activeWallGroup.isActive,false);
   assert.equal(owner.getSnapshot().box.completedWallGroups.at(-1).groupId,'w-current');
   c.startGroup('TB'); assert.equal(owner.getBoxScope().box.activeTBGroup.isActive,true);
   const group=owner.getBoxScope().box.activeTBGroup; assert.ok(owner.getBoxScope().box.connections[group.connectionIds[0]]);
   assert.ok(Number.isFinite(owner.getBoxScope().box.workflowGroupOrder[group.groupId]));
-  c.startGroup('S'); assert.equal(owner.getSnapshot().box.activeSGroup.isActive,true);
+  c.startGroup('S'); assert.equal(owner.getBoxScope().box.activeSGroup.isActive,true);
   assert.equal(owner.getSnapshot().box.generatedGeometrySnapshot,generated);
-  c.undoLastEdit(); c.redoLastEdit(); assert.equal(owner.getSnapshot().box.activeSGroup.isActive,true);
+  c.undoLastEdit(); c.redoLastEdit(); assert.equal(owner.getSnapshot().box.activeSGroup.isActive,false);
 });
 
 test('invalid Panel Manager Apply publishes no project change',()=>{

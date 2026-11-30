@@ -42,54 +42,47 @@ function acceptedActions(c, owner) {
   };
 }
 
-for (const tool of ['W', 'S']) {
-  test(`${tool}: start, assignment with continuation, property and Finish publish complete frames and restore in one global step each`, () => {
-    const initial = api.makePopulatedProjectState();
-    const { svgModel, panelManager, generatedGeometrySnapshot } = initial.box;
-    initial.box = { ...api.createInitialBoxState(), svgModel, panelManager, generatedGeometrySnapshot };
-    const { context: c, projectOwner: owner } = harness(initial);
-    const accept = acceptedActions(c, owner), frames = [owner.getSnapshot().box];
-    const first = tool + '1', next = tool + '2';
-    const activeKey = tool === 'W' ? 'activeWallGroup' : tool === 'S' ? 'activeSGroup' : 'activeTBGroup';
-    frames.push(accept(`Start ${tool} group`, () => c.handleToolClick(tool)));
-    assert.deepEqual(frames.at(-1)[activeKey].connectionIds, [first]);
-    assert.equal(frames.at(-1).workflowGroupOrder[frames.at(-1)[activeKey].groupId], 0);
-    frames.push(accept(`Assign edge to ${first}`, () => c.assignSelectedLabelToEdge(edge('a',0))));
-    frames.push(accept(`Assign edge to ${first}`, () => c.assignSelectedLabelToEdge(edge('b',0))));
-    const complete = frames.at(-1);
-    assert.equal(complete.displayConnectionId, first);
-    assert.equal(complete.assignmentTargetConnectionId, next);
-    assert.deepEqual(complete[activeKey].connectionIds, [first, next]);
-    const roles = Object.values(complete.edgeAssignments).map(bucket =>
-      tool === 'S' ? bucket.slotAssignments[0].slotRole : bucket.edgeAssignment.edgeRole);
-    assert.deepEqual(roles, ['A','B']);
-    const patch = tool === 'S' ? {slotOffsetMm:-2} : {fingerWidthMm:17};
-    frames.push(accept(`Edit ${first} properties`, () => edit(c, first, tool, patch)));
-    const updated = frames.at(-1);
-    if (tool === 'S') assert.equal(updated.connections[next].properties.slotOffsetMm, -2);
-    else assert.equal(updated.connections[next], complete.connections[next]);
-    frames.push(accept(`Finish ${tool} group`, () => c.finishGroup(tool)));
-    const finished = frames.at(-1);
-    assert.equal(finished.connections[next], undefined);
-    assert.equal(finished[activeKey].isActive, false);
-    assert.deepEqual(finished[activeKey].connectionIds, [first]);
-    if (tool !== 'S') assert.equal(finished[tool === 'W' ? 'completedWallGroups':'completedTBGroups'][0], finished[activeKey]);
-    assert.equal(finished.displayConnectionId, null);
-    assert.equal(finished.assignmentTargetConnectionId, null);
-    assert.equal(finished.selectedEdgeId, null);
-    for (const frame of frames.slice(0,-1).reverse()) {
-      c.undoLastEdit(); assert.deepEqual(owner.getSnapshot().box, frame);
-      assert.equal(owner.getSnapshot().box.generatedGeometrySnapshot, generatedGeometrySnapshot);
-    }
-    for (const frame of frames.slice(1)) {
-      c.redoLastEdit(); assert.deepEqual(owner.getSnapshot().box, frame);
-    }
+for (const tool of ['TB','W','S']) {
+  test(`${tool} session preserves the tape until OK and restores exact frames`, () => {
+    const {context:c,projectOwner:owner}=newTBHarness();
+    const initial=owner.getSnapshot(), history=owner.getHistory(), field=api.constructionGroupField[tool];
+    c.handleToolClick(tool);
+    const live=()=>owner.getBoxScope().box;
+    const groupId=live()[field].groupId, first=tool+'1', next=tool+'2';
+    assert.equal(live().workflowGroupOrder[groupId],0);
+    c.handleToolClick(tool);
+    assert.equal(live()[field].groupId,groupId);
+    c.assignSelectedLabelToEdge(edge('a',0));
+    c.assignSelectedLabelToEdge(edge('b',0));
+    assert.deepEqual(live()[field].connectionIds,[first,next]);
+    assert.equal(live().assignmentTargetConnectionId,next);
+    const continuation=live().connections[next];
+    edit(c,first,tool, tool==='S'? {slotOffsetMm:-2} : {fingerWidthMm:17});
+    if(tool==='S') assert.equal(live().connections[next].properties.slotOffsetMm,-2);
+    else assert.equal(live().connections[next],continuation);
+    assert.deepEqual(Object.values(live().edgeAssignments).map(bucket=>tool==='S'
+      ? bucket.slotAssignments[0].slotRole : bucket.edgeAssignment.edgeRole),['A','B']);
+    assert.equal(owner.getSnapshot(),initial);
+    assert.equal(owner.getHistory(),history);
+    c.finishGroup(tool);
+    const finished=owner.getSnapshot();
+    assert.equal(finished.chronology.at(-1).groupId,groupId);
+    assert.equal(owner.getHistory().undo.length,1);
+    assert.deepEqual(finished.box[field],{groupId,isActive:false,connectionIds:[first]});
+    assert.equal(finished.box.connections[next],undefined);
+    assert.equal(finished.box.displayConnectionId,null);
+    assert.equal(finished.box.assignmentTargetConnectionId,null);
+    assert.equal(finished.box.selectedEdgeId,null);
+    assert.equal(finished.box.generatedGeometrySnapshot,initial.box.generatedGeometrySnapshot);
+    assert.equal(api.needsBoxGeometryApply(finished.box),true);
+    c.undoLastEdit(); assert.equal(owner.getSnapshot(),initial);
+    c.redoLastEdit(); assert.equal(owner.getSnapshot(),finished);
   });
 }
 
 test('completed S click creates one additional definition; select, reopen, repeated role and empty removal preserve Redo', () => {
   const {context:c, projectOwner:owner} = harness();
-  c.selectConnectionForDisplayAndAssignment('S1');
+  c.selectConnection('S1');
   const before = owner.getSnapshot().box;
   const accept = acceptedActions(c, owner);
   const after = accept('Continue S1 group', () => c.assignSelectedLabelToEdge(edge('d',3)));
@@ -98,7 +91,7 @@ test('completed S click creates one additional definition; select, reopen, repea
   assert.match(c.errorMessage, /S1 is complete/);
   c.undoLastEdit(); assert.deepEqual(owner.getSnapshot().box, before);
   const redo = c.redoStack, undo = c.undoStack;
-  c.selectConnectionForDisplayAndAssignment('S1');
+  c.selectConnection('S1');
   c.handleToolClick('S'); c.assignSelectedLabelToEdge(edge('a',1));
   c.updateAssignedRole(edge('a',1),'S1','A');
   c.clearEdgeLabel(edge('d',3));
@@ -112,7 +105,7 @@ test('Remove and role edit address the displayed record within a multi-assignmen
   initial.box.connections.S2 = { ...initial.box.connections.S1, id:'S2' };
   initial.box.edgeAssignments[id].slotAssignments.push({ connectionId:'S2', slotRole:'B' });
   const { context:c, projectOwner:owner } = harness(initial), accept = acceptedActions(c, owner);
-  c.selectConnectionForDisplayAndAssignment('S2');
+  c.selectConnection('S2');
   const before = owner.getSnapshot().box;
   const changed = accept('Change S2 role', () => c.updateAssignedRole(id,'S2','A'));
   const slots = changed.edgeAssignments[id].slotAssignments;
@@ -138,24 +131,24 @@ test('rejections preserve the exact owner, both global stacks and accepted outpu
     assert.equal(count, 0);
     assert.equal(owner.getSnapshot(), before); assert.equal(c.undoStack, undo); assert.equal(c.redoStack, redo);
   }
-  c.selectConnectionForDisplayAndAssignment('W1');
+  c.selectConnection('W1');
   reject(() => c.assignSelectedLabelToEdge(edge('d',2)), /is complete/);
   reject(() => c.updateAssignedRole(edge('c',0),'W1','B'), /complementary/);
-  c.selectConnectionForDisplayAndAssignment('TB1');
+  c.selectConnection('TB1');
   reject(() => edit(c,'TB1','TB',{fingerWidthMm:NaN}), /Invalid fingerWidthMm/);
   reject(() => edit(c,'TB1','TB',{fingerWidthMm:-1}), /Invalid fingerWidthMm/);
   reject(() => edit(c,'TB1','TB',{slotOffsetMm:1}), /Invalid slotOffsetMm/);
   reject(() => edit(c,'S1','S',{slotOffsetMm:1}), /current connection/);
   reject(() => c.assignSelectedLabelToEdge('obsolete-edge'), /current source edge/);
   reject(() => c.assignSelectedLabelToEdge(edge('a',1)), /replacement assignment/);
-  c.selectConnectionForDisplayAndAssignment('missing');
+  c.selectConnection('missing');
   reject(() => c.assignSelectedLabelToEdge(edge('d',1)), /valid connection/);
-  c.selectConnectionForDisplayAndAssignment('TB1');
+  c.selectConnection('TB1');
   c.updatePanelThickness('panel-a',7);
   assert.equal(c.redoStack.length,0);
   c.updateProjectSettings({kerfMm:.8}); c.undoLastEdit();
   reject(() => edit(c,'TB1','TB',{fingerWidthMm:7}), /Apply Panel Manager/);
-  reject(() => c.finishGroup('TB'), /Apply Panel Manager/);
+  reject(() => c.startGroup('TB'), /Apply Panel Manager/);
   c.redoLastEdit(); assert.equal(owner.getSnapshot().box.projectSettings.kerfMm,.8);
 });
 
@@ -163,7 +156,7 @@ test('TB rejects a third authored edge; malformed persisted counts fail Apply wh
   const initial=api.makePopulatedProjectState();
   const extra='panel-c-edge-1';
   const {context:c,projectOwner:owner}=harness(initial);
-  c.selectConnectionForDisplayAndAssignment('TB1');
+  c.selectConnection('TB1');
   const before=owner.getSnapshot(), history=owner.getHistory();
   c.assignSelectedLabelToEdge(extra);
   assert.match(c.errorMessage,/TB_INVALID_EDGE_ASSIGNMENT_COUNT.*TB1/);
@@ -190,7 +183,7 @@ test('Wall second-edge and failed helper roll back complete candidates including
   const initial = api.makePopulatedProjectState();
   delete initial.box.edgeAssignments[edge('d',0)];
   const {context:c, projectOwner:owner} = harness(initial);
-  c.selectConnectionForDisplayAndAssignment('W1');
+  c.selectConnection('W1');
   edit(c,'W1','W',{fingerWidthMm:8}); c.undoLastEdit();
   const before = owner.getSnapshot(), redo = c.redoStack, undo = c.undoStack;
   c.assignSelectedLabelToEdge(edge('c',1));
@@ -218,7 +211,8 @@ test('an existing assignment is inspectable; a different target cannot take its 
   c.assignSelectedLabelToEdge(id);
   assert.equal(c.errorMessage,'');
   const assigned = owner.getSnapshot().box.edgeAssignments;
-  c.handleToolClick('S'); c.selectConnectionForDisplayAndAssignment('S2');
+  c.closeBoxTool();
+  c.selectConnection('S2');
   c.assignSelectedLabelToEdge(id);
   assert.match(c.errorMessage,/already has this S assignment/);
   c.updateAssignedRole(id,'S2','A');
@@ -234,21 +228,18 @@ test('an existing assignment is inspectable; a different target cannot take its 
 test('manual creation and model-only C/P edits preserve defaults, types and history', () => {
   const {context:c, projectOwner:owner} = harness();
   const accept=acceptedActions(c,owner);
-  for (const [prefix,id] of [['TB','TB2'],['W','W2'],['S','S2'],['C','C1'],['P','P1']]) {
+  for (const [prefix,id] of [['C','C1'],['P','P1']]) {
     const next=accept(`Add ${prefix} connection`,()=>c.createLabel(prefix));
     assert.equal(next.displayConnectionId,id); assert.equal(next.assignmentTargetConnectionId,id);
-    if(prefix==='S') assert.equal(next.activeSGroup.isActive,false);
-    if(prefix==='TB') assert.deepEqual(next.connections[id].properties,next.connections.TB1.properties);
-    if(prefix==='W') assert.deepEqual(next.activeWallGroup.connectionIds,['W1']);
   }
-  c.selectConnectionForDisplayAndAssignment('C1');
+  c.selectConnection('C1');
   let next=accept('Edit C1 properties',()=>edit(c,'C1','C',{materialThicknessMm:4}));
   assert.equal(next.connections.C1.properties.cornerDepthMm,12);
   next=accept('Edit C1 properties',()=>edit(c,'C1','C',{cornerDepthMm:6}));
   assert.equal(next.connections.C1.properties.isCornerDepthManual,true);
   next=accept('Edit C1 properties',()=>edit(c,'C1','C',{materialThicknessMm:3}));
   assert.equal(next.connections.C1.properties.cornerDepthMm,6);
-  c.selectConnectionForDisplayAndAssignment('P1');
+  c.selectConnection('P1');
   next=accept('Edit P1 properties',()=>edit(c,'P1','P',{rowOffsetMm:-2}));
   assert.equal(next.connections.P1.properties.rowOffsetMm,-2);
   assert.equal(next.connections.P1.properties.patternType,'line-fill');
@@ -272,7 +263,7 @@ test('36 sequential mixed-project construction edits share untouched records, pe
   try {
     for(let index=0;index<36;index++) {
       const prefix=['TB','W','S'][index%3], id=prefix+'1';
-      c.selectConnectionForDisplayAndAssignment(id);
+      c.selectConnection(id);
       const before=owner.getSnapshot().box;
       const after=accept(`Edit ${id} properties`,()=>edit(c,id,prefix,prefix==='S' ? {slotOffsetMm:index+1} : {fingerWidthMm:index+1}));
       assert.notEqual(after.connections[id],before.connections[id]);
@@ -291,11 +282,11 @@ test('an explicit first Wall role chooses its complement; TB role edits and row 
   initial.box.edgeAssignments[edge('a',0)].slotAssignments = [{ connectionId:'S2',slotRole:'B' }];
   initial.box.connections.S2 = {...initial.box.connections.S1,id:'S2'};
   const {context:c, projectOwner:owner} = harness(initial), accept = acceptedActions(c,owner);
-  c.selectConnectionForDisplayAndAssignment('W1');
+  c.selectConnection('W1');
   accept('Change W1 role', () => c.updateAssignedRole(edge('c',0),'W1','B'));
   const complete = accept('Assign edge to W1', () => c.assignSelectedLabelToEdge(edge('d',0)));
   assert.equal(complete.edgeAssignments[edge('d',0)].edgeAssignment.edgeRole,'A');
-  c.selectConnectionForDisplayAndAssignment('TB1');
+  c.selectConnection('TB1');
   const prior = owner.getSnapshot().box;
   const changed = accept('Change TB1 role', () => c.updateAssignedRole(edge('a',0),'TB1','B'));
   assert.equal(changed.edgeAssignments[edge('a',0)].slotAssignments,prior.edgeAssignments[edge('a',0)].slotAssignments);
@@ -306,7 +297,7 @@ test('an explicit first Wall role chooses its complement; TB role edits and row 
 
 test('nested owner batch, changed owner during preparation, subscriber reentry and stale source callbacks cannot publish construction candidates', () => {
   const {context:c,projectOwner:owner} = harness();
-  c.selectConnectionForDisplayAndAssignment('W1');
+  c.selectConnection('W1');
   c.updateProjectSettings({kerfMm:.7}); c.undoLastEdit();
   const before=owner.getSnapshot(), undo=c.undoStack, redo=c.redoStack;
   const action=()=>edit(c,'W1','W',{fingerWidthMm:15});
@@ -341,94 +332,59 @@ test('nested owner batch, changed owner during preparation, subscriber reentry a
   assert.equal(owner.getSnapshot(),otherSource); assert.equal(c.undoStack,steps);
 });
 
-test('duplicate TB owner and redundant Finish do not consume a global step or discard the undone property', () => {
-  const {context:c,projectOwner:owner}=harness();
-  c.finishGroup('TB');
-  c.createLabel('TB');
-  edit(c,'TB2','TB',{fingerWidthMm:8}); c.undoLastEdit();
-  const before=owner.getSnapshot(),undo=c.undoStack,redo=c.redoStack;
-  c.assignSelectedLabelToEdge(edge('a',0));
-  assert.match(c.errorMessage,/replacement assignment/);
-  assert.equal(owner.getSnapshot(),before); assert.equal(c.undoStack,undo); assert.equal(c.redoStack,redo);
-  c.finishGroup('TB');
-  assert.equal(owner.getSnapshot(),before); assert.equal(c.undoStack,undo); assert.equal(c.redoStack,redo);
-  c.redoLastEdit(); assert.equal(owner.getSnapshot().box.connections.TB2.properties.fingerWidthMm,8);
-});
-
-for (const tool of ['W','S']) {
-  test(`${tool} groups retain two accepted children, restore their operation, and leave standalone Add independent`, () => {
-    const initial = api.makePopulatedProjectState();
-    const {svgModel,panelManager} = initial.box;
-    initial.box = {...api.createInitialBoxState(),svgModel,panelManager};
-    const {context:c, projectOwner:owner} = harness(initial);
-    const root = () => owner.getSnapshot();
-    const entries = () => root().chronology.filter(e => e.kind === tool);
-    c.handleToolClick(tool);
-    assert.deepEqual(entries(), []);
-    const field = api.constructionGroupField[tool];
-    const groupId = root().box[field].groupId;
-    c.assignSelectedLabelToEdge(edge('a',0));
-    const [operation] = entries();
-    assert.equal(operation.groupId,groupId);
-    c.assignSelectedLabelToEdge(edge('b',0));
-    c.assignSelectedLabelToEdge(edge('c',0));
-    const partial = root();
-    c.assignSelectedLabelToEdge(edge('d',0));
-    assert.deepEqual(entries(),[operation]);
-    const complete = root();
-    assert.deepEqual(complete.box[field].connectionIds,[tool+'1',tool+'2',tool+'3']);
-    c.finishGroup(tool);
-    const finished = root();
-    assert.deepEqual(finished.box[field].connectionIds,[tool+'1',tool+'2']);
-    assert.equal(finished.box.edgeAssignments,complete.box.edgeAssignments);
-    owner.traverse('undo'); assert.equal(root(),complete);
-    owner.traverse('undo'); assert.equal(root(),partial);
-    owner.traverse('redo'); owner.traverse('redo'); assert.equal(root(),finished);
-    c.startGroup(tool);
-    assert.notEqual(root().box[field].groupId,groupId);
-    assert.equal(root().box[field].connectionIds[0],tool+'3');
-    c.assignSelectedLabelToEdge(edge('a',1));
-    const later = entries()[1];
-    assert.notEqual(later.id,operation.id);
-    c.selectConnectionForDisplayAndAssignment(tool+'1');
-    edit(c,tool+'1',tool, tool==='S' ? {slotOffsetMm:4} : {fingerWidthMm:4});
-    assert.deepEqual(entries(),[operation,later]);
-    c.createLabel(tool);
-    const standalone = entries()[2];
-    assert.equal(standalone.connectionId,tool+'4');
-    assert.equal(standalone.groupId,undefined);
-    if (tool !== 'S') {
-      c.selectConnectionForDisplayAndAssignment(tool+'3');
-      c.assignSelectedLabelToEdge(edge('b',1));
-      assert.deepEqual(root().box[field].connectionIds,[tool+'3',tool+'5']);
-      assert.deepEqual(entries(),[operation,later,standalone]);
+for (const tool of ['TB','W','S']) {
+  test(`${tool} cancel at each assignment count, multi-member Finish and standalone Add`, () => {
+    const {context:c,projectOwner:owner}=newTBHarness();
+    c.updateProjectSettings({kerfMm:.8}); c.undoLastEdit();
+    const accepted=owner.getSnapshot(), tape=owner.getHistory(), field=api.constructionGroupField[tool];
+    for(const count of [0,1,2]) {
+      c.startGroup(tool);
+      for(const panel of ['a','b'].slice(0,count)) c.assignSelectedLabelToEdge(edge(panel,0));
+      const draft=owner.getPublication().constructionDraft;
+      if(count<2) {
+        c.finishGroup(tool); assert.ok(c.errorMessage);
+        c.applyPanelPaths(); assert.ok(c.errorMessage);
+        assert.equal(owner.getPublication().constructionDraft,draft);
+      } else { c.applyPanelPaths(); assert.equal(c.errorMessage,''); }
+      c.closeBoxTool();
+      assert.equal(owner.getSnapshot(),accepted); assert.equal(owner.getHistory(),tape);
     }
+    c.startGroup(tool);
+    for(const panel of ['a','b','c','d']) c.assignSelectedLabelToEdge(edge(panel,0));
+    c.finishGroup(tool); assert.equal(c.errorMessage,'');
+    const group=owner.getSnapshot();
+    assert.deepEqual(group.box[field].connectionIds,[tool+'1',tool+'2']);
+    assert.equal(group.chronology.filter(e=>e.kind===tool).length,1);
+    c.createLabel(tool); const id=owner.getBoxScope().box.displayConnectionId;
+    assert.equal(owner.getPublication().constructionDraft.connectionId,id);
+    const added=owner.getBoxScope().box;
+    assert.equal(added.assignmentTargetConnectionId,id);
+    assert.deepEqual(added[field],group.box[field]);
+    if (tool==='TB') assert.deepEqual(added.connections[id].properties,group.box.connections.TB1.properties);
+    assert.equal(owner.getSnapshot(),group);
+    c.finishGroup(tool); assert.ok(c.errorMessage);
+    c.assignSelectedLabelToEdge(edge('a',1)); c.assignSelectedLabelToEdge(edge('b',1));
+    c.finishGroup(tool); assert.equal(c.errorMessage,'');
+    const standalone=owner.getSnapshot();
+    assert.equal(standalone.chronology.at(-1).connectionId,id);
+    assert.equal(standalone.box[field],group.box[field]);
+    assert.deepEqual(standalone.chronology.slice(0,-1),group.chronology);
+    c.undoLastEdit(); assert.equal(owner.getSnapshot(),group);
+    c.redoLastEdit(); assert.equal(owner.getSnapshot(),standalone);
   });
 }
 
-test('parameter-only S work survives Finish and an abandoned lifetime can reuse its label', () => {
-  const initial = api.makePopulatedProjectState();
-  initial.box = {...api.createInitialBoxState(),svgModel:initial.box.svgModel,panelManager:initial.box.panelManager};
-  const {context:c,projectOwner:owner} = harness(initial);
-  const source = () => owner.getSnapshot();
-  const rows = () => source().chronology.filter(e => e.kind==='S');
-  c.startGroup('S'); c.finishGroup('S');
-  assert.deepEqual(rows(),[]);
-  c.startGroup('S');
-  c.updateConnectionProperties('S1',{prefix:'S',updates:{slotOffsetMm:3}});
-  const [first] = rows();
-  c.finishGroup('S');
-  assert.deepEqual(source().box.activeSGroup.connectionIds,['S1']);
-  assert.equal(source().box.connections.S1.properties.slotOffsetMm,3);
-  owner.traverse('undo'); owner.traverse('undo'); owner.traverse('undo');
-  assert.deepEqual(rows(),[]);
-  assert.equal(source().box.connections.S1,undefined);
-  c.startGroup('S'); c.assignSelectedLabelToEdge(edge('a',0));
-  const [replacement] = rows();
-  assert.deepEqual(source().box.activeSGroup.connectionIds,['S1']);
-  assert.notEqual(first.id,replacement.id);
-  assert.notEqual(first.groupId,replacement.groupId);
-  assert.equal(owner.getHistory().redo.length,0);
+test('parameter-only S cannot finish; cancelling releases the label and preserves Redo', () => {
+  const {context:c,projectOwner:owner}=newTBHarness();
+  c.updateProjectSettings({kerfMm:.8}); c.undoLastEdit();
+  const accepted=owner.getSnapshot(), tape=owner.getHistory();
+  c.startGroup('S'); const abandoned=owner.getBoxScope().box.activeSGroup.groupId;
+  edit(c,'S1','S',{slotOffsetMm:3});
+  c.finishGroup('S'); assert.ok(c.errorMessage);
+  assert.equal(owner.getBoxScope().box.connections.S1.properties.slotOffsetMm,3);
+  c.closeBoxTool(); assert.equal(owner.getSnapshot(),accepted); assert.equal(owner.getHistory(),tape);
+  c.startGroup('S'); assert.notEqual(owner.getBoxScope().box.activeSGroup.groupId,abandoned);
+  assert.deepEqual(owner.getBoxScope().box.activeSGroup.connectionIds,['S1']);
 });
 
 function newTBHarness() {
@@ -456,7 +412,7 @@ test('TB empty and one-edge Escape cancellation preserve accepted definitions, c
     assert.equal(owner.getHistory(),tape);
     c.closeBoxTool(); c.closeBoxTool();
     assert.equal(c.activeTool,'select');
-    assert.equal(owner.getPublication().tbDraft,null);
+    assert.equal(owner.getPublication().constructionDraft,null);
     assert.equal(owner.getSnapshot(),accepted);
     assert.equal(owner.getBoxScope().box,accepted.box);
     assert.equal(owner.getHistory(),tape);
@@ -471,23 +427,23 @@ test('TB Finish rejects empty, one-edge, duplicate-role and incompatible pairs a
   c.startGroup('TB');
   c.finishGroup('TB'); assert.match(c.errorMessage,/one A edge and one B edge/);
   c.assignSelectedLabelToEdge(edge('a',0));
-  let draft=owner.getPublication().tbDraft;
+  let draft=owner.getPublication().constructionDraft;
   c.finishGroup('TB'); assert.match(c.errorMessage,/TB1 is incomplete/);
-  assert.equal(owner.getPublication().tbDraft,draft);
+  assert.equal(owner.getPublication().constructionDraft,draft);
   c.applyPanelPaths(); assert.match(c.errorMessage,/TB1 is incomplete/);
   assert.equal(owner.getSnapshot(),accepted); assert.equal(owner.getHistory(),tape);
   c.assignSelectedLabelToEdge(edge('b',0));
-  c.selectConnectionForDisplayAndAssignment('TB1');
+  c.selectConnection('TB1');
   c.updateAssignedRole(edge('b',0),'TB1','A');
-  draft=owner.getPublication().tbDraft;
+  draft=owner.getPublication().constructionDraft;
   c.finishGroup('TB'); assert.match(c.errorMessage,/TB1 is incomplete/);
-  assert.equal(owner.getPublication().tbDraft,draft);
+  assert.equal(owner.getPublication().constructionDraft,draft);
   c.updateAssignedRole(edge('b',0),'TB1','B');
   const complete=owner.getBoxScope().box, groupId=complete.activeTBGroup.groupId;
   edit(c,'TB1','TB',{fingerWidthMm:12});
   c.finishGroup('TB'); assert.equal(c.errorMessage,'');
   const finished=owner.getSnapshot();
-  assert.equal(owner.getPublication().tbDraft,null);
+  assert.equal(owner.getPublication().constructionDraft,null);
   assert.deepEqual(finished.box.activeTBGroup.connectionIds,['TB1']);
   assert.equal(finished.box.activeTBGroup.groupId,groupId);
   assert.equal(finished.box.activeTBGroup.isActive,false);
@@ -499,7 +455,7 @@ test('TB Finish rejects empty, one-edge, duplicate-role and incompatible pairs a
   assert.equal(rows.length,1); assert.equal(rows[0].groupId,groupId);
   assert.equal(owner.getHistory().undo.length,tape.undo.length+1);
   c.undoLastEdit(); assert.equal(owner.getSnapshot(),accepted);
-  assert.equal(owner.getPublication().tbDraft,null);
+  assert.equal(owner.getPublication().constructionDraft,null);
   c.redoLastEdit(); assert.equal(owner.getSnapshot(),finished);
   assert.equal(owner.getSnapshot().chronology.find(e=>e.kind==='TB'),rows[0]);
 });
@@ -509,12 +465,12 @@ test('TB multiple connections and unused authored trailing definition finish as 
   const accepted=owner.getSnapshot();
   c.startGroup('TB'); c.assignSelectedLabelToEdge(edge('a',0)); c.assignSelectedLabelToEdge(edge('b',0));
   c.assignSelectedLabelToEdge(edge('c',0));
-  const partial=owner.getPublication().tbDraft;
+  const partial=owner.getPublication().constructionDraft;
   c.finishGroup('TB'); assert.match(c.errorMessage,/TB2 is incomplete/);
-  assert.equal(owner.getPublication().tbDraft,partial);
+  assert.equal(owner.getPublication().constructionDraft,partial);
   assert.equal(owner.getSnapshot(),accepted);
   c.assignSelectedLabelToEdge(edge('d',0));
-  c.selectConnectionForDisplayAndAssignment('TB3'); edit(c,'TB3','TB',{fingerWidthMm:14});
+  c.selectConnection('TB3'); edit(c,'TB3','TB',{fingerWidthMm:14});
   c.finishGroup('TB'); assert.equal(c.errorMessage,'');
   assert.deepEqual(owner.getSnapshot().box.activeTBGroup.connectionIds,['TB1','TB2']);
   assert.equal(owner.getSnapshot().box.connections.TB3,undefined);
@@ -541,7 +497,7 @@ test('TB Apply before OK is staged and cancellable; OK accepts staged output; ol
   c.closeBoxTool();
   assert.equal(owner.getSnapshot(),finished); assert.equal(owner.getHistory(),finishedTape);
   owner.selectBoxSource('imported-svg');
-  c.selectConnectionForDisplayAndAssignment('TB1');
+  c.selectConnection('TB1');
   c.setActiveTool('TB'); c.closeBoxTool();
   assert.equal(owner.getSnapshot().box.connections,finished.box.connections);
   assert.equal(owner.getSnapshot().box.edgeAssignments,finished.box.edgeAssignments);
@@ -554,9 +510,9 @@ test('TB incompatible edge lengths reject Finish without accepting the temporary
   const {context:c,projectOwner:owner}=newTBHarness();
   const before=owner.getSnapshot(), tape=owner.getHistory();
   c.startGroup('TB'); c.assignSelectedLabelToEdge(edge('a',0)); c.assignSelectedLabelToEdge(edge('b',1));
-  const draft=owner.getPublication().tbDraft;
+  const draft=owner.getPublication().constructionDraft;
   c.finishGroup('TB'); assert.match(c.errorMessage,/incompatible source edge lengths/);
-  assert.equal(owner.getPublication().tbDraft,draft);
+  assert.equal(owner.getPublication().constructionDraft,draft);
   assert.equal(owner.getSnapshot(),before); assert.equal(owner.getHistory(),tape);
   c.closeBoxTool(); assert.equal(owner.getSnapshot(),before);
 });
@@ -570,4 +526,57 @@ test('TB cancelled inspector callbacks cannot leave dangling draft targets', () 
   stale('TB1');
   assert.equal(owner.getSnapshot(),accepted); assert.equal(owner.getHistory(),tape);
   assert.equal(owner.getSnapshot().box.assignmentTargetConnectionId,null);
+});
+
+test('standalone Add inside an authored Wall group keeps both targets provisional until the shared OK', () => {
+  const {context:c,projectOwner:owner}=newTBHarness();
+  const before=owner.getSnapshot(), tape=owner.getHistory();
+  for (const commit of [false,true]) {
+    c.startGroup('W');
+    c.assignSelectedLabelToEdge(edge('a',0)); c.assignSelectedLabelToEdge(edge('b',0));
+    const groupId=owner.getBoxScope().box.activeWallGroup.groupId;
+    c.createLabel('W');
+    assert.equal(owner.getBoxScope().box.displayConnectionId,'W3');
+    c.finishGroup('W'); assert.match(c.errorMessage,/W3 is incomplete/);
+    c.assignSelectedLabelToEdge(edge('c',0)); c.assignSelectedLabelToEdge(edge('d',0));
+    c.applyPanelPaths(); assert.equal(c.errorMessage,'');
+    assert.equal(owner.getSnapshot(),before); assert.equal(owner.getHistory(),tape);
+    if (!commit) { c.closeBoxTool(); continue; }
+    c.finishGroup('W'); assert.equal(c.errorMessage,'');
+    const finished=owner.getSnapshot();
+    assert.deepEqual(finished.box.activeWallGroup.connectionIds,['W1']);
+    assert.deepEqual(finished.chronology.filter(e=>e.kind==='W').map(e=>e.groupId ?? e.connectionId),[groupId,'W3']);
+    assert.equal(api.needsBoxGeometryApply(finished.box),false);
+    c.undoLastEdit(); assert.equal(owner.getSnapshot(),before);
+    c.redoLastEdit(); assert.equal(owner.getSnapshot(),finished);
+  }
+});
+
+test('S Finish uses the same slot placement limits as explicit Apply', () => {
+  const {context:c,projectOwner:owner}=newTBHarness();
+  const accepted=owner.getSnapshot(), tape=owner.getHistory();
+  c.startGroup('S');
+  c.assignSelectedLabelToEdge(edge('a',0)); c.assignSelectedLabelToEdge(edge('b',1));
+  const draft=owner.getPublication().constructionDraft;
+  c.applyPanelPaths(); assert.match(c.errorMessage,/slot pattern extends outside/);
+  c.finishGroup('S'); assert.match(c.errorMessage,/slot pattern extends outside/);
+  assert.equal(owner.getPublication().constructionDraft,draft);
+  assert.equal(owner.getSnapshot(),accepted); assert.equal(owner.getHistory(),tape);
+});
+
+test('Wall OK retains the last Apply inputs when the next member is authored after the preview', () => {
+  const {context:c,projectOwner:owner}=newTBHarness();
+  c.startGroup('W');
+  c.assignSelectedLabelToEdge(edge('a',0)); c.assignSelectedLabelToEdge(edge('b',0));
+  c.applyPanelPaths(); assert.equal(c.errorMessage,'');
+  const preview=owner.getBoxScope().box.generatedGeometrySnapshot;
+  c.assignSelectedLabelToEdge(edge('c',0)); c.assignSelectedLabelToEdge(edge('d',0));
+  c.finishGroup('W'); assert.equal(c.errorMessage,'');
+  const accepted=owner.getSnapshot().box, stamp=accepted.appliedGeometryInputs;
+  assert.deepEqual(accepted.activeWallGroup.connectionIds,['W1','W2']);
+  assert.deepEqual(stamp.activeWallGroup.connectionIds,['W1']);
+  assert.equal(stamp.connections.W2,undefined);
+  assert.equal(accepted.generatedGeometrySnapshot,preview);
+  assert.equal(api.needsBoxGeometryApply(accepted),true);
+  assert.equal(api.evaluateAppliedGeometry({...accepted,...stamp},'mixed').snapshot,preview);
 });

@@ -80,6 +80,21 @@ export const finishTBGroupWorkflow = (activeTBGroup: ActiveTBGroup): ActiveTBGro
   isActive: false,
 });
 
+export function validateTBGroupMembers(connectionIds: string[], connections: ConnectionMap,
+  assignments: EdgeAssignmentRecord, svgModel?: SvgDocumentModel) {
+  if (!connectionIds.length) throw new Error('Assign one A edge and one B edge before finishing the TB group.');
+  for (const id of connectionIds) {
+    const edges = Object.entries(assignments).filter(([, bucket]) => getBucketEdgeAssignment(bucket)?.connectionId === id);
+    const roles = edges.map(([, bucket]) => getBucketEdgeAssignment(bucket)?.edgeRole);
+    if (connections[id]?.prefix !== 'TB' || edges.length !== 2 || !roles.includes('A') || !roles.includes('B')
+      || (svgModel && edges.some(([edgeId]) => !svgModel.edges.some(edge => edge.id === edgeId)))) {
+      throw new Error(`${id} is incomplete. Assign exactly one valid A edge and one valid B edge before finishing or applying the TB group, or press Escape to discard it.`);
+    }
+  }
+  if (svgModel) validateCurrentTBEdgeCompatibility(svgModel, assignments,
+    Object.fromEntries(connectionIds.map(id => [id, connections[id]])));
+}
+
 export const finishTBGroupWithTrailingCleanup = (
   activeTBGroup: ActiveTBGroup,
   connections: ConnectionMap,
@@ -98,17 +113,7 @@ export const finishTBGroupWithTrailingCleanup = (
   const nextConnections = shouldRemoveTrailingConnection
     ? Object.fromEntries(Object.entries(connections).filter(([connectionId]) => connectionId !== lastConnectionId)) as ConnectionMap
     : connections;
-  if (!nextConnectionIds.length) throw new Error('Assign one A edge and one B edge before finishing the TB group.');
-  for (const id of nextConnectionIds) {
-    const edges = Object.entries(assignments).filter(([, bucket]) => getBucketEdgeAssignment(bucket)?.connectionId === id);
-    const roles = edges.map(([, bucket]) => getBucketEdgeAssignment(bucket)?.edgeRole);
-    if (connections[id]?.prefix !== 'TB' || edges.length !== 2 || !roles.includes('A') || !roles.includes('B')
-      || (svgModel && edges.some(([edgeId]) => !svgModel.edges.some(edge => edge.id === edgeId)))) {
-      throw new Error(`${id} is incomplete. Assign exactly one valid A edge and one valid B edge before finishing or applying the TB group, or press Escape to discard it.`);
-    }
-  }
-  if (svgModel) validateCurrentTBEdgeCompatibility(svgModel, assignments,
-    Object.fromEntries(nextConnectionIds.map(id => [id, connections[id]])));
+  validateTBGroupMembers(nextConnectionIds, connections, assignments, svgModel);
   const activeTBGroupWithoutTrailing = {
     ...activeTBGroup,
     connectionIds: nextConnectionIds,
