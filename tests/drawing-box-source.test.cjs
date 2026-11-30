@@ -99,6 +99,7 @@ test('source review, native TB/W, isolated authority, rejected cross-Sketch even
         box => api.assignConstructionEdge(box,edgeId,box.assignmentTargetConnectionId));
       assert.equal(assign(a.edgeIds[index1]).outcome,'accepted');
       assert.equal(assign(b.edgeIds[index2]).outcome,'accepted');
+      c.finishGroup(tool);
       owner.traverse('undo');
       const history = owner.getHistory(), before = owner.getSnapshot();
       const rejected = assign(foreign);
@@ -118,7 +119,7 @@ test('source review, native TB/W, isolated authority, rejected cross-Sketch even
       assert.match(direct.error.message,/same Sketch/);
       assert.equal(owner.getHistory(),history);
       owner.traverse('redo');
-      c.finishGroup(tool);
+      assert.equal(owner.getPublication().constructionDraft,null);
     }
     c.applyPanelPaths();
     assert.ok(current().generatedGeometrySnapshot.generatedGeometry.length > 0,c.errorMessage);
@@ -202,11 +203,9 @@ test('chronology survives source context, branching, admission, and eviction of 
     assert.equal(entries(),before, 'opening a group only prepares a draft');
     const box = owner.getBoxScope().box;
     c.assignSelectedLabelToEdge(box.svgModel.panels[0].outerEdgeIds[edge]);
-    if (tool === 'TB') {
-      assert.equal(entries(),before, 'TB assignments remain transient until Finish');
-      c.assignSelectedLabelToEdge(box.svgModel.panels[1].outerEdgeIds[edge]);
-      c.finishGroup('TB');
-    }
+    assert.equal(entries(),before, 'assignments remain transient until Finish');
+    c.assignSelectedLabelToEdge(box.svgModel.panels[1].outerEdgeIds[edge]);
+    c.finishGroup(tool);
     assert.equal(entries().length,before.length+1,c.errorMessage);
   };
   for (const id of [one,two]) { select(id); c.acceptDefaultPanelThickness(); c.applyPanelManager(); }
@@ -239,8 +238,7 @@ test('chronology survives source context, branching, admission, and eviction of 
 
 test('one atomic batch admits completed TB in order and rolls back abandoned child work', () => {
   const {projectOwner:owner,context:c} = harness();
-  c.finishGroup('TB'); c.finishGroup('S');
-  c.startGroup('S');
+  c.startGroup('TB'); c.finishGroup('TB'); c.startGroup('S'); c.finishGroup('S');
   const before=owner.getSnapshot(), groupId='batch-tb', id='TB2';
   const result=owner.transact('box','Batch authoring',tx=>{
     tx.nest(child=>{ child.update(frame=>({...frame,box:{...frame.box,data:{...frame.box.data,
@@ -269,7 +267,7 @@ test('per-connection admission keeps the earliest group row across other sources
   const [a,b] = owner.getBoxScope().box.svgModel.panels;
   c.assignSelectedLabelToEdge(a.edgeIds[0]); c.assignSelectedLabelToEdge(b.edgeIds[0]);
   c.assignSelectedLabelToEdge(a.edgeIds[1]); c.assignSelectedLabelToEdge(b.edgeIds[1]); c.finishGroup('TB');
-  c.createLabel('S'); // Legacy S definitions with no retained session stay separate.
+  c.createLabel('S'); c.assignSelectedLabelToEdge(a.edgeIds[2]); c.assignSelectedLabelToEdge(b.edgeIds[2]); c.finishGroup('S');
   owner.selectBoxSource(two); c.acceptDefaultPanelThickness(); c.applyPanelManager(); c.startGroup('W');
   const saved = owner.getSnapshot();
   const pm2 = saved.chronology.find(e=>e.sourceId===two && e.kind==='PM');
@@ -281,7 +279,7 @@ test('per-connection admission keeps the earliest group row across other sources
   assert.deepEqual(admitted.chronology,[...chronology.slice(0,3),{...group,id:'earliest'},pm2,slot]);
   assert.deepEqual(admitted.boxSources,saved.boxSources);
   assert.equal(admitted.boxSources.sketches[one].edgeAssignments,saved.boxSources.sketches[one].edgeAssignments);
-  assert.equal(admitted.boxSources.sketches[two].activeWallGroup.connectionIds[0],'W1');
+  assert.equal(admitted.boxSources.sketches[two].activeWallGroup,null);
   assert.deepEqual(api.createGlobalProjectHistory(admitted).getSnapshot().chronology,admitted.chronology);
 });
 
@@ -290,7 +288,8 @@ test('replacing an imported source and readmitting it never promote untouched gr
   initial.box = {...api.createInitialBoxState(),svgModel:initial.box.svgModel,panelManager:initial.box.panelManager};
   const {projectOwner:owner,context:c} = harness(initial);
   c.startGroup('TB'); c.startGroup('W');
-  c.createLabel('W');
+  c.createLabel('W'); c.assignSelectedLabelToEdge(edgeId(0)); c.assignSelectedLabelToEdge(edgeId(4)); c.finishGroup('W');
+  function edgeId(i) { return initial.box.svgModel.edges[i].id; }
   const before = owner.getSnapshot();
   const [standalone] = before.chronology.filter(e => e.kind==='W');
   const adapter = api.createBoxTransactionAdapter(owner);

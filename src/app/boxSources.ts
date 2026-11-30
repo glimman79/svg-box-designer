@@ -25,7 +25,7 @@ export function appliedGeometryInputs(box: BoxStateSource, connections = box.con
     panels: box.panelManager.panels, activeWallGroup: box.activeWallGroup });
 }
 
-function hasUnappliedAuthoring(box: BoxStateSource, inputs: NonNullable<BoxStateSource['appliedGeometryInputs']>) {
+export function hasUnappliedAuthoring(box: BoxStateSource, inputs: NonNullable<BoxStateSource['appliedGeometryInputs']>) {
   return !projectDataEqual(box.edgeAssignments, inputs.edgeAssignments)
     || !projectDataEqual(box.panelManager.panels, inputs.panels)
     || Object.values(box.edgeAssignments).some(bucket => assignedConnectionIds(bucket)
@@ -35,7 +35,7 @@ function hasUnappliedAuthoring(box: BoxStateSource, inputs: NonNullable<BoxState
 export function needsBoxGeometryApply(box: BoxStateSource) {
   if (box.panelManager.needsGeometryApply) return true;
   const source = box.svgModel.drawingSource;
-  if (!source) return false;
+  if (!source) return !!box.constructionNeedsApply;
   if (box.generatedGeometryDrawingRevision !== undefined && box.generatedGeometryDrawingRevision !== source.geometryRevision) return true;
   return box.appliedGeometryInputs ? hasUnappliedAuthoring(box, box.appliedGeometryInputs)
     : !box.generatedGeometrySnapshot.generatedGeometry.length && Object.keys(box.edgeAssignments).length > 0;

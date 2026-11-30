@@ -116,7 +116,9 @@ const panels = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><r
     const manufacturedBefore = await contours();
     const tb = history.getByRole('button', { name: /^TB Group 1$/ });
     const wall = history.getByRole('button', { name: /^W Group 1$/ });
-    await undo().click(); // undo Finish W; navigation must retain this exact Redo
+    await wall.click(); await page.locator('#compact-edge-tab-size').fill('13');
+    await overlay.getByRole('button',{name:'OK',exact:true}).click();
+    await undo().click(); // Retain a Redo branch with both completed groups.
     const boxBefore = await contours(), boxView = await boxSvg.getAttribute('viewBox');
     await tb.click(); assert.equal(await boxTool('TB').getAttribute('class').then(s => s.includes('active')), true);
     assert.equal(await tb.getAttribute('aria-pressed'), 'true');
@@ -124,12 +126,12 @@ const panels = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><r
     assert.equal(await wall.getAttribute('aria-pressed'), 'true');
     assert.equal(await boxTool('W').getAttribute('class').then(s => s.includes('active')), true);
     assert.equal(await redo().isEnabled(), true, 'workflow inspection preserves Finish Redo');
-    const unfinishedWall = await overlay.innerText();
+
     for (let n = 0; n < 2; n++) {
       await drawing(); assert.equal(await history.getByRole('button').count(), 4);
       await box(); assert.equal(await redo().isEnabled(), false);
-      assert.equal(await overlay.innerText(), unfinishedWall);
-      assert.equal(await wall.getAttribute('aria-pressed'), 'true');
+      assert.equal(await overlay.count(),0);
+      await wall.click(); assert.equal(await wall.getAttribute('aria-pressed'),'true');
       assert.equal(await contours(), boxBefore); assert.equal(await boxSvg.getAttribute('viewBox'), boxView);
     }
     await overlay.getByRole('button', {name:'OK', exact:true}).click();
@@ -178,7 +180,8 @@ const panels = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><r
     passed.push('18 Chromium combinations: one stable bottom row, retained owners, usable canvas, no overlap/overflow/clipping, exact sizing, usable TB/W');
 
     await page.setViewportSize({ width: 1366, height: 768 }); await chooseSize('Normal'); await box(); await wall.click();
-    const beforeScroll = { contours: await contours(), view: await boxSvg.getAttribute('viewBox'), capabilities: await capabilities(), overlay: await overlay.innerText() };
+    const beforeScroll = { contours: await contours(), view: await boxSvg.getAttribute('viewBox'), capabilities: await capabilities() };
+    const editorBeforeScroll = await overlay.innerText();
     await track.evaluate(e => {
       for (let i = 0; i < 150; i++) {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'workflow-history-item';
@@ -193,9 +196,11 @@ const panels = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><r
     await page.waitForTimeout(250);
     const scroll = await track.evaluate(e => e.scrollLeft);
     assert.ok(scroll > 0); await capture('long-test-only-track');
+    assert.equal(await overlay.innerText(),editorBeforeScroll);
     await drawing(); assert.equal(await history.getByRole('button').count(), 154);
     await box(); assert.equal(await track.evaluate(e => e.scrollLeft), scroll, 'BOX scroll context survives Drawing');
-    assert.deepEqual({ contours: await contours(), view: await boxSvg.getAttribute('viewBox'), capabilities: await capabilities(), overlay: await overlay.innerText() }, beforeScroll);
+    assert.deepEqual({ contours: await contours(), view: await boxSvg.getAttribute('viewBox'), capabilities: await capabilities() }, beforeScroll);
+    assert.equal(await overlay.count(),0,'navigation cancels the construction editor');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || scrollX !== 0), false);
     await page.locator('[data-ui3-fixture]').evaluateAll(es => es.forEach(e => e.remove()));
     assert.equal(await history.getByRole('button').count(), 4);

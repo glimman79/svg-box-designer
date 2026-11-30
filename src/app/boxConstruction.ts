@@ -9,7 +9,7 @@ import { applyFingerWidthUpdate } from './tabSizeControl';
 import { applyActiveSGroupSlotPropertyUpdates, applySlotPropertyUpdates, getDefaultSlotRole, maybeAutoCreateNextSInGroup } from './sWorkflow';
 import { appendAutoCreatedTBToTBGroup, createTBConnectionDefinition, getSharedTBEdgeProperties } from './tbWorkflow';
 import { getWallAssignments, validateWallConnection } from './wallAuthoring';
-import { authorWallEdge } from './wallWorkflow';
+import { assignWallEdge, authorWallEdge } from './wallWorkflow';
 
 export const defaultConnectionProperties: ConnectionPropertiesByPrefix = {
   TB: {
@@ -80,7 +80,9 @@ export function assignConstructionEdge(box: BoxStateSource, edgeId: string, id: 
     }
     requireReplacementAvailable(box, edgeId, id);
     if (!activeWallGroup?.isActive || !activeWallGroup.connectionIds.includes(id)) {
-      throw new Error('Start an active Wall session before assigning edges.');
+      const assignments = assignWallEdge(box.svgModel, edgeAssignments, connections, id, edgeId);
+      if (getWallAssignments(box.svgModel, assignments, id).length === 2) validateWallConnection(box.svgModel, assignments, connections, id);
+      return { ...box, ...context, edgeAssignments: assignments as BoxStateSource['edgeAssignments'] };
     }
     const next = authorWallEdge(box.svgModel, edgeAssignments, connections, activeWallGroup, id, edgeId);
     if (next.selectedLabelId !== id) validateWallConnection(box.svgModel, next.assignments, next.connections, id);
@@ -101,10 +103,9 @@ export function assignConstructionEdge(box: BoxStateSource, edgeId: string, id: 
     if (prior.length !== 1 || parsed?.prefix !== 'TB') return next;
     const group = box.activeTBGroup;
     // A historical member must never acquire a continuation in a different session.
-    if (box.completedTBGroups.some(g => g.connectionIds.includes(id))
-      || (group && !group.isActive && group.connectionIds.includes(id))) return next;
+    if (!group?.isActive || !group.connectionIds.includes(id) || box.completedTBGroups.some(g => g.connectionIds.includes(id))) return next;
     const following = `TB${parsed.number + 1}`;
-    const nextId = connections[following] && group?.isActive && group.connectionIds.includes(id) && !group.connectionIds.includes(following)
+    const nextId = connections[following] && !group.connectionIds.includes(following)
       ? getNextConnectionLabel('TB', Object.keys(connections)) : following;
     return { ...next, assignmentTargetConnectionId: nextId,
       connections: connections[nextId] ? connections : { ...connections,

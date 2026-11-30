@@ -33,12 +33,11 @@ const assert = require('node:assert/strict');
     };
     async function traverseFinish(prefix) {
       await button(actions,'OK').click();
-      await undo.click(); await revisit(prefix);
-      assert.ok(await label(prefix+'2',0).isVisible());
-      assert.ok(await button(actions,'OK').isVisible());
-      await redo.click();
-      assert.equal(await label(prefix+'2',0).count(),0);
-      assert.equal(await button(actions,'OK').count(),0);
+      const entry=history.getByRole('button',{name:new RegExp('^'+prefix+' Group 1$')});
+      const id=await entry.getAttribute('data-operation-id');
+      await undo.click(); assert.equal(await entry.count(),0);
+      await redo.click(); assert.equal(await entry.getAttribute('data-operation-id'),id);
+      await revisit(prefix); assert.equal(await label(prefix+'2',0).count(),0);
       assert.ok(await label(prefix+'1',2).isVisible());
     }
 
@@ -63,28 +62,22 @@ const assert = require('node:assert/strict');
     await redo.click(); await revisit('TB');
     assert.equal(await tab.inputValue(),'12');
 
-    await tool('W'); await edge(1); await edge(7);
-    assert.ok(await label('W1',2).isVisible()); assert.ok(await label('W2',0).isVisible());
-    await undo.click(); await edge(3);
+    await tool('W'); await edge(1); await edge(3);
     assert.match(await notice.innerText(),/two panels/);
-    assert.ok(await label('W1',1).isVisible()); assert.equal(await label('W2',0).count(),0);
-    assert.ok(await redo.isEnabled()); await redo.click();
-    await tab.fill('13'); await undo.click();
+    assert.ok(await label('W1',1).isVisible()); await edge(7);
+    assert.ok(await label('W1',2).isVisible()); assert.ok(await label('W2',0).isVisible());
+    await tab.fill('13');
     const role = overlay.locator('select[id$="-wall-role"]').first();
     const original = await role.inputValue();
     await role.selectOption(original === 'A' ? 'B' : 'A');
     assert.match(await notice.innerText(),/complementary/);
-    assert.equal(await role.inputValue(),original); assert.ok(await redo.isEnabled());
-    await redo.click(); await traverseFinish('W');
+    assert.equal(await role.inputValue(),original); assert.equal(await redo.isEnabled(),false);
+    await traverseFinish('W');
 
     await tool('S'); await edge(2); await edge(6);
     assert.ok(await label('S1',2).isVisible()); assert.ok(await label('S2',0).isVisible());
-    await undo.click(); assert.ok(await label('S1',1).isVisible()); assert.equal(await label('S2',0).count(),0);
-    await redo.click();
     await label('S1',2).click(); await edge(3);
     assert.ok(await label('S3',0).isVisible()); assert.match(await notice.innerText(),/S1 is complete/);
-    await undo.click();
-    assert.equal(await label('S3',0).count(),0); assert.ok(await label('S1',2).isVisible()); assert.ok(await label('S2',0).isVisible());
     await page.locator('#compact-slot-tab-size').fill('14');
     assert.equal(await redo.isEnabled(),false);
     await page.locator('#compact-slot-offset').fill('3');
@@ -93,6 +86,7 @@ const assert = require('node:assert/strict');
     assert.equal(await contours(), imported, 'authoring and Finish preserve the previous accepted output');
     await button(actions,'Apply').click();
     assert.equal(await notice.count(),0,await notice.allTextContents());
+    await button(actions,'OK').click();
     const mixed = await contours(); assert.match(mixed,/<path/); assert.notEqual(mixed,imported);
     const [exported] = await Promise.all([page.waitForEvent('download'), button(page,'Export').click()]);
     assert.equal(exported.suggestedFilename(),'svg-box-designer-applied.svg');
@@ -100,24 +94,25 @@ const assert = require('node:assert/strict');
     assert.match(output,/<path/);
     assert.doesNotMatch(output,/svg-box-designer-labels/);
 
-    await tool('S'); await edge(3); await edge(0); // S-B references a TB replacement.
-    await undo.click(); await button(actions,'Apply').click();
+    await tool('S'); await edge(3); await button(actions,'Apply').click();
     assert.match(await notice.innerText(),/one S-A edge and one S-B edge/);
-    assert.equal(await contours(),mixed); assert.ok(await redo.isEnabled());
+    assert.equal(await contours(),mixed);
+    await edge(0); // S-B references a TB replacement.
+    await button(actions,'OK').click();
+    await undo.click(); assert.ok(await redo.isEnabled());
     const modules = page.getByRole('navigation',{name:'Main workspaces'});
     await button(modules,'Box / Construction').click();
     assert.ok(await redo.isEnabled()); await redo.click();
     await button(modules,'2D Drawing').click();
-    await undo.click();
-    assert.ok(await redo.isEnabled()); await redo.click();
+    await undo.click(); assert.ok(await redo.isEnabled()); await redo.click();
     await button(modules,'Box / Construction').click();
-    assert.ok(await label('S2',2).isVisible()); assert.equal(await contours(),mixed);
-    await label('S2',2).click();
+    const later=history.getByRole('button',{name:'S Group 2',exact:true});
+    await later.click(); assert.ok(await label('S2',2).isVisible()); assert.equal(await contours(),mixed);
     const sourceRow = overlay.locator('.calculated-edge-list li').filter({has:page.getByText('edge-1',{exact:true})});
     await button(sourceRow,'Remove').click();
     assert.ok(await label('S2',1).isVisible());
     await revisit('TB'); assert.ok(await label('TB1',2).isVisible());
-    await undo.click(); await tool('S'); assert.ok(await label('S2',2).isVisible());
+    await later.click(); assert.ok(await label('S2',2).isVisible());
     assert.deepEqual(errors,[]);
     console.log('PASS mounted TB/W/S start, continuation, properties, role rejection, cleanup and global traversal; mixed Apply and incomplete-S rejection; cross-module Redo');
   } finally { await browser.close(); }

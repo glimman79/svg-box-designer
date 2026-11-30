@@ -22,6 +22,8 @@ export type BoxProjectData = {
   generatedGeometrySnapshot: GeneratedGeometrySnapshot;
   /** The Sketch revision this accepted snapshot was evaluated against, including partial results. */
   generatedGeometryDrawingRevision?: string;
+  /** Imported authoring accepted since its last matching geometry Apply. */
+  constructionNeedsApply?: true;
   /** BOX inputs at the last successful Apply or automatic regeneration. */
   appliedGeometryInputs?: {
     edgeAssignments: BoxProjectData['edgeAssignments'];
@@ -117,6 +119,7 @@ export const boxStateFields = (source: BoxStateSource) => ({
     lastAppliedManufacturingSettings: source.lastAppliedManufacturingSettings,
     generatedGeometrySnapshot: source.generatedGeometrySnapshot,
     ...(source.generatedGeometryDrawingRevision !== undefined && { generatedGeometryDrawingRevision: source.generatedGeometryDrawingRevision }),
+    ...(source.constructionNeedsApply && { constructionNeedsApply: true as const }),
     ...(source.appliedGeometryInputs && { appliedGeometryInputs: source.appliedGeometryInputs }),
     activeSGroup: source.activeSGroup,
     ...(source.completedSGroups && { completedSGroups: source.completedSGroups }),

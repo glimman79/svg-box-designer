@@ -305,6 +305,86 @@ export const recalculateAutomaticSSlotLengths = (
   _panelThicknessState?: PanelThicknessState,
 ): ConnectionMap => connectionMap;
 
+/** Resolve the native slot placement without generating or publishing panel geometry. */
+export function planSConnection(svgModel: SvgDocumentModel, assignments: EdgeAssignmentRecord,
+  connection: SlotConnectionDefinition, panelThicknessState: PanelThicknessState,
+  edgesById = new Map(svgModel.edges.map(edge => [edge.id, edge]))) {
+  const assignedEdges = Object.entries(assignments).flatMap(([edgeId, assignment]) => (
+    getBucketSlotAssignments(assignment)
+      .filter((slotAssignment) => slotAssignment.connectionId === connection.id)
+      .map((slotAssignment) => [edgeId, slotAssignment] as const)
+  ));
+  if (assignedEdges.length === 0) {
+    return;
+  }
+
+  const aEdges = assignedEdges.filter(([, assignment]) => assignment.slotRole === 'A');
+  const bEdges = assignedEdges.filter(([, assignment]) => assignment.slotRole === 'B');
+
+  if (aEdges.length !== 1 || bEdges.length !== 1) {
+    throw new GeometryDependencyError([connection.id], `${connection.id} must have exactly one S-A edge and one S-B edge.`);
+  }
+
+  const [sourceAEdgeId] = aEdges[0];
+  const [sourceBEdgeId] = bEdges[0];
+  const sourceAEdge = edgesById.get(sourceAEdgeId);
+  const sourceBEdge = edgesById.get(sourceBEdgeId);
+  const panel = findPanelContainingEdge(svgModel, sourceAEdgeId);
+  const bPanel = findPanelContainingEdge(svgModel, sourceBEdgeId);
+
+  if (!sourceAEdge || !sourceBEdge || !panel) {
+    throw new GeometryDependencyError([connection.id], `${connection.id} S-A edge must be part of a valid closed panel.`);
+  }
+
+  if (!bPanel) {
+    throw new GeometryDependencyError([connection.id], `${connection.id} S-B edge must be part of a valid closed panel so slot offset direction can be determined.`);
+  }
+
+  const validation = validateClosedPanel(panel, edgesById);
+  if (!validation.valid) {
+    throw new GeometryDependencyError([connection.id], `${connection.id} S-A edge is not part of a valid closed panel: ${validation.reason}`);
+  }
+
+  const bValidation = validateClosedPanel(bPanel, edgesById);
+  if (!bValidation.valid) {
+    throw new GeometryDependencyError([connection.id], `${connection.id} S-B edge must be part of a valid closed panel so slot offset direction can be determined.`);
+  }
+
+  const sideIndex = panel.edgeIds.findIndex((edgeId) => edgeId === sourceAEdgeId);
+  const originalSide = getContourEdgePoints(panel, sideIndex);
+  const sideLength = getContourSideLength(originalSide);
+  const sThickness = resolveSThickness(svgModel, assignments, connection, panelThicknessState);
+  if (!sThickness.isComplete || sThickness.panelAThicknessMm === null || sThickness.panelBThicknessMm === null) {
+    throw new GeometryDependencyError([connection.id], `${connection.id} incomplete connection: S-A and S-B panels must both resolve PM thickness.`);
+  }
+
+  const wallThicknessMm = sThickness.panelAThicknessMm;
+  const insertDepthMm = sThickness.panelBThicknessMm;
+  const slotLengthMm = resolveSSlotLengthMm(connection, sThickness);
+
+  if (slotLengthMm === null) {
+    throw new GeometryDependencyError([connection.id], `${connection.id} incomplete connection: S tab/slot length cannot be resolved without PM thickness.`);
+  }
+  const planSegments = createTabSegmentPlan(sideLength, slotLengthMm);
+  const aSegments = getTabSegmentsForRole(planSegments, 'A');
+  const bSideIndex = bPanel.edgeIds.findIndex((edgeId) => edgeId === sourceBEdgeId);
+  const bOriginalSide = getContourEdgePoints(bPanel, bSideIndex);
+  const bLength = getContourSideLength(bOriginalSide);
+  const bInwardNormal = getContourSideInwardNormal(bOriginalSide, bPanel.contour);
+
+  if (!bInwardNormal) {
+    throw new GeometryDependencyError([connection.id], `${connection.id} S-B edge must be part of a valid closed panel so slot offset direction can be determined.`);
+  }
+
+  aSegments.forEach((segment) => {
+    if (segment.startDistance < -cornerTouchTolerance || segment.endDistance > bLength + cornerTouchTolerance || segment.endDistance <= segment.startDistance + cornerTouchTolerance) {
+      throw new GeometryDependencyError([connection.id], `${connection.id} S-B slot pattern extends outside the S-B edge.`);
+    }
+  });
+
+  return { panel, bPanel, sourceAEdgeId, sourceBEdgeId, wallThicknessMm, insertDepthMm, aSegments, bOriginalSide, bInwardNormal };
+}
+
 /**
  * Generates S geometry from the complete current `assignments` and
  * `connectionMap` state. The result is one fresh, coherent S generation batch
@@ -326,78 +406,9 @@ export const buildGeneratedSGeometryItems = (
   const operationsByPanelId = new Map<string, { panel: SvgPanel; operations: SPanelOperation[] }>();
 
   sConnections.forEach((connection) => {
-    const assignedEdges = Object.entries(assignments).flatMap(([edgeId, assignment]) => (
-      getBucketSlotAssignments(assignment)
-        .filter((slotAssignment) => slotAssignment.connectionId === connection.id)
-        .map((slotAssignment) => [edgeId, slotAssignment] as const)
-    ));
-    if (assignedEdges.length === 0) {
-      return;
-    }
-
-    const aEdges = assignedEdges.filter(([, assignment]) => assignment.slotRole === 'A');
-    const bEdges = assignedEdges.filter(([, assignment]) => assignment.slotRole === 'B');
-
-    if (aEdges.length !== 1 || bEdges.length !== 1) {
-      throw new GeometryDependencyError([connection.id], `${connection.id} must have exactly one S-A edge and one S-B edge.`);
-    }
-
-    const [sourceAEdgeId] = aEdges[0];
-    const [sourceBEdgeId] = bEdges[0];
-    const sourceAEdge = edgesById.get(sourceAEdgeId);
-    const sourceBEdge = edgesById.get(sourceBEdgeId);
-    const panel = findPanelContainingEdge(svgModel, sourceAEdgeId);
-    const bPanel = findPanelContainingEdge(svgModel, sourceBEdgeId);
-
-    if (!sourceAEdge || !sourceBEdge || !panel) {
-      throw new GeometryDependencyError([connection.id], `${connection.id} S-A edge must be part of a valid closed panel.`);
-    }
-
-    if (!bPanel) {
-      throw new GeometryDependencyError([connection.id], `${connection.id} S-B edge must be part of a valid closed panel so slot offset direction can be determined.`);
-    }
-
-    const validation = validateClosedPanel(panel, edgesById);
-    if (!validation.valid) {
-      throw new GeometryDependencyError([connection.id], `${connection.id} S-A edge is not part of a valid closed panel: ${validation.reason}`);
-    }
-
-    const bValidation = validateClosedPanel(bPanel, edgesById);
-    if (!bValidation.valid) {
-      throw new GeometryDependencyError([connection.id], `${connection.id} S-B edge must be part of a valid closed panel so slot offset direction can be determined.`);
-    }
-
-    const sideIndex = panel.edgeIds.findIndex((edgeId) => edgeId === sourceAEdgeId);
-    const originalSide = getContourEdgePoints(panel, sideIndex);
-    const sideLength = getContourSideLength(originalSide);
-    const sThickness = resolveSThickness(svgModel, assignments, connection, panelThicknessState);
-    if (!sThickness.isComplete || sThickness.panelAThicknessMm === null || sThickness.panelBThicknessMm === null) {
-      throw new GeometryDependencyError([connection.id], `${connection.id} incomplete connection: S-A and S-B panels must both resolve PM thickness.`);
-    }
-
-    const wallThicknessMm = sThickness.panelAThicknessMm;
-    const insertDepthMm = sThickness.panelBThicknessMm;
-    const slotLengthMm = resolveSSlotLengthMm(connection, sThickness);
-
-    if (slotLengthMm === null) {
-      throw new GeometryDependencyError([connection.id], `${connection.id} incomplete connection: S tab/slot length cannot be resolved without PM thickness.`);
-    }
-    const planSegments = createTabSegmentPlan(sideLength, slotLengthMm);
-    const aSegments = getTabSegmentsForRole(planSegments, 'A');
-    const bSideIndex = bPanel.edgeIds.findIndex((edgeId) => edgeId === sourceBEdgeId);
-    const bOriginalSide = getContourEdgePoints(bPanel, bSideIndex);
-    const bLength = getContourSideLength(bOriginalSide);
-    const bInwardNormal = getContourSideInwardNormal(bOriginalSide, bPanel.contour);
-
-    if (!bInwardNormal) {
-      throw new GeometryDependencyError([connection.id], `${connection.id} S-B edge must be part of a valid closed panel so slot offset direction can be determined.`);
-    }
-
-    aSegments.forEach((segment) => {
-      if (segment.startDistance < -cornerTouchTolerance || segment.endDistance > bLength + cornerTouchTolerance || segment.endDistance <= segment.startDistance + cornerTouchTolerance) {
-        throw new GeometryDependencyError([connection.id], `${connection.id} S-B slot pattern extends outside the S-B edge.`);
-      }
-    });
+    const plan = planSConnection(svgModel, assignments, connection, panelThicknessState, edgesById);
+    if (!plan) return;
+    const { panel, bPanel, sourceAEdgeId, sourceBEdgeId, wallThicknessMm, insertDepthMm, aSegments, bOriginalSide, bInwardNormal } = plan;
 
     const panelOperations = operationsByPanelId.get(panel.id) ?? { panel, operations: [] };
     panelOperations.operations.push({

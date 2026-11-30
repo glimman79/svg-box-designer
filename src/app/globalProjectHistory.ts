@@ -1,3 +1,4 @@
+import { connectionGroups, type GroupTool } from './connectionGroups';
 import { reconcileChronology } from './operationChronology';
 import { createProjectHistory, recordWorkspaceNavigation, redoProjectHistory, transactProjectHistory, undoProjectHistory,
   type ProjectHistory, type ProjectTransaction, type ProjectTransactionAction,
@@ -82,9 +83,9 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
     || !restorableContext(baseline.box.context)) throw new TypeError('Incomplete initial project');
   const roots = new WeakMap<ProjectStateCapture, ProjectStateSource>([[baseline, first]]);
   const boxes = new WeakMap<BoxStateCapture, BoxStateSource>([[baseline.box, first.box]]);
-  type TBDraft = Readonly<{ frame: ProjectStateCapture }>;
-  let publication: Readonly<{ tbDraft: TBDraft | null; project: ProjectStateSource; history: ProjectHistory; activeWorkspace: SupportedWorkspace; editingSketchId: string | null; epoch: number; revision: number; session: Readonly<{ startRevision: number }> }>
-    = Object.freeze({ tbDraft: null, project: first, history: initialHistory, activeWorkspace: DEFAULT_WORKSPACE, editingSketchId: null, epoch: 0, revision: 0, session: Object.freeze({ startRevision: 0 }) });
+  type ConstructionDraft = Readonly<{ frame: ProjectStateCapture; tool: GroupTool; sourceId: string; groupId?: string; connectionId?: string }>;
+  let publication: Readonly<{ constructionDraft: ConstructionDraft | null; project: ProjectStateSource; history: ProjectHistory; activeWorkspace: SupportedWorkspace; editingSketchId: string | null; epoch: number; revision: number; session: Readonly<{ startRevision: number }> }>
+    = Object.freeze({ constructionDraft: null, project: first, history: initialHistory, activeWorkspace: DEFAULT_WORKSPACE, editingSketchId: null, epoch: 0, revision: 0, session: Object.freeze({ startRevision: 0 }) });
   let sequence = 0;
   let staging: ProjectTransaction | undefined;
   const getAttempt = () => ({ session: publication.session, revision: publication.revision });
@@ -121,11 +122,11 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
       const previous = before.project.constructionOperations.find(op => op.sketchId === editingSketchId);
       if (!previous || !root.constructionOperations.some(op => op.id === previous.id)) editingSketchId = null;
     }
-    const invalidate = before.tbDraft !== null || editingSketchId !== before.editingSketchId || operation === 'restore' || operation === 'reset'
+    const invalidate = before.constructionDraft !== null || editingSketchId !== before.editingSketchId || operation === 'restore' || operation === 'reset'
       || before.project.box.svgModel !== root.box.svgModel
       || (activeWorkspace === 'construction' && (getBoxScope(before.project).box.svgModel !== getBoxScope(root).box.svgModel
         || getBoxScope(before.project).working !== getBoxScope(root).working));
-    const position = Object.freeze({ tbDraft: null, project: root, history: next, activeWorkspace, editingSketchId, revision: before.revision + 1,
+    const position = Object.freeze({ constructionDraft: null, project: root, history: next, activeWorkspace, editingSketchId, revision: before.revision + 1,
       epoch: before.epoch + Number(invalidate), session: operation === 'reset' ? Object.freeze({ startRevision: before.revision + 1 }) : before.session });
     // New position identity also wakes React when two same-event traversals
     // return to the same project root before a component can render.
@@ -180,60 +181,76 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
     return publish(result.history, root, 'edit', publication.activeWorkspace, editTarget) ? result : { outcome: 'rejected' };
   }
 
-  // A TB draft is a runtime projection, never the owner's accepted root or tape.
+  // A construction draft is a runtime projection, never the owner's accepted root or tape.
   // Reuse transaction admission/capture without publishing its speculative stacks.
-  function publishDraft(tbDraft: TBDraft | null, invalidate = false) {
+  function publishDraft(constructionDraft: ConstructionDraft | null, invalidate = false) {
     const before = publication;
     return owner.publishFrame(before.project, before.project, () => {
-      publication = Object.freeze({ ...before, tbDraft, revision: before.revision + 1,
+      publication = Object.freeze({ ...before, constructionDraft, revision: before.revision + 1,
         epoch: before.epoch + Number(invalidate) });
       if (invalidate) owner.invalidateBoxImports();
     });
   }
 
-  function stageTBDraft(label: string, action: ProjectTransactionAction, admit = () => true, begin = false): GlobalEditResult {
+  function stageConstructionDraft(label: string, action: ProjectTransactionAction, admit = () => true, begin?: GroupTool): GlobalEditResult {
     if (staging) {
       staging.nest(() => 'reject');
       return { outcome: 'rejected' };
     }
-    if (begin && publication.tbDraft) return { outcome: 'rejected' };
+    if (begin && publication.constructionDraft) return { outcome: 'rejected' };
     const attempt = getAttempt();
     const history = publication.history;
-    const result = transactProjectHistory({ ...history, current: publication.tbDraft?.frame ?? history.current },
+    const result = transactProjectHistory({ ...history, current: publication.constructionDraft?.frame ?? history.current },
       { module: 'box', label, id: 'draft' }, tx => {
         staging = tx;
         try { return action(tx); } finally { staging = undefined; }
       });
-    if (result.outcome !== 'accepted') return { ...result, history, frame: history.current };
+    if (result.outcome === 'rejected' || (result.outcome === 'noop' && !begin)) return { ...result, history, frame: history.current };
     if (!admit() || !isCurrent(attempt)) return { outcome: 'rejected' };
+    let target = publication.constructionDraft;
     try {
       const candidate = project(result.frame);
+      const scope = getBoxScope(candidate);
+      const acceptedScope = getBoxScope(publication.project);
+      if (scope.id !== acceptedScope.id || !scope.working || scope.box.svgModel !== acceptedScope.box.svgModel)
+        throw new Error(sameSketchRequired);
+      validateSourceEdit(publication.project, candidate.boxSources?.sketches);
+      if (scope.id === IMPORTED_SOURCE && Object.keys(scope.box.edgeAssignments).some(id => id.startsWith('sketch-')))
+        throw new Error(sameSketchRequired);
+      if (begin) {
+        const id = scope.box.displayConnectionId;
+        if (!id || scope.box.connections[id]?.prefix !== begin) return { outcome: 'rejected' };
+        const group = connectionGroups(scope.box, begin).find(g => g.connectionIds.includes(id));
+        target = { tool: begin, sourceId: scope.id, frame: result.frame, ...(group ? { groupId: group.groupId } : { connectionId: id }) };
+      }
+      if (!target || target.sourceId !== scope.id) return { outcome: 'rejected' };
       Object.freeze(candidate.box);
       Object.freeze(candidate);
     } catch (error) { return { outcome: 'rejected', error }; }
-    if (!publishDraft(Object.freeze({ frame: result.frame }), begin)) return { outcome: 'rejected' };
+    if (!publishDraft(Object.freeze({ ...target, frame: result.frame }), Boolean(begin))) return { outcome: 'rejected' };
     return { outcome: 'accepted', history, frame: history.current };
   }
 
-  function cancelTBDraft() {
-    return publication.tbDraft !== null && !staging && publishDraft(null, true);
+  function cancelConstructionDraft() {
+    return publication.constructionDraft !== null && !staging && publishDraft(null, true);
   }
 
-  function acceptTBDraft(label: string, action: ProjectTransactionAction, admit?: () => boolean) {
-    const draft = publication.tbDraft;
-    if (!draft) return commit('box', label, action, admit);
-    return commit('box', label, tx => {
-      tx.update(() => draft.frame);
-      return action(tx);
-    }, admit);
+  function acceptConstructionDraft(label: string, action: ProjectTransactionAction, admit?: () => boolean) {
+    const draft = publication.constructionDraft;
+    if (!draft || (admit && !admit())) return { outcome: 'rejected' as const };
+    // The adapter prepares the final source from the draft and installs it once.
+    // Chronology therefore sees only the complete accepted definition.
+    const result = commit('box', label, action, admit);
+    if (result.outcome === 'noop' && publication.constructionDraft === draft) cancelConstructionDraft();
+    return result;
   }
 
   function transact(module: Module, label: string, action: ProjectTransactionAction, admit?: () => boolean) {
-    return module === 'box' && publication.tbDraft ? stageTBDraft(label, action, admit) : commit(module, label, action, admit);
+    return module === 'box' && publication.constructionDraft ? stageConstructionDraft(label, action, admit) : commit(module, label, action, admit);
   }
 
   function currentBoxScope() {
-    return getBoxScope(publication.tbDraft ? project(publication.tbDraft.frame) : publication.project);
+    return getBoxScope(publication.constructionDraft ? project(publication.constructionDraft.frame) : publication.project);
   }
 
   function navigate(requested: WorkspaceId, leave?: (source: SupportedWorkspace) => void) {
@@ -285,7 +302,7 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
 
   function traverse(direction: 'undo' | 'redo') {
     if (staging) return null;
-    cancelTBDraft();
+    cancelConstructionDraft();
     const history = publication.history;
     const result = direction === 'undo' ? undoProjectHistory(history) : redoProjectHistory(history);
     const root = roots.get(result.frame);
@@ -297,7 +314,7 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
   }
 
   function selectBoxSource(id: string) {
-    cancelTBDraft();
+    cancelConstructionDraft();
     const { project: root, history } = publication;
     const sources = root.boxSources;
     if (staging || publication.activeWorkspace !== 'construction') return false;
@@ -311,8 +328,8 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
   }
 
   function setBoxContext(patch: Partial<BoxRestorationContext>) {
-    if (publication.tbDraft) {
-      stageTBDraft('TB selection', tx => {
+    if (publication.constructionDraft) {
+      stageConstructionDraft('Construction selection', tx => {
         const frame = tx.getCandidate(), scope = currentBoxScope();
         const next = { ...scope.box, ...patch };
         if (Object.entries(patch).every(([key, value]) => scope.box[key as keyof BoxRestorationContext] === value)) return 'noop';
@@ -349,8 +366,8 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
     getPublication: () => publication,
     drawingDocumentRef: { get current() { return owner.getSnapshot().drawingDocument; } },
     getEpoch: () => publication.epoch, getAttempt, isCurrent, transact, navigate, newSketch, openSketch, openSketchOperation, finishSketch, traverse, clearProject, setBoxContext, selectBoxSource, getBoxScope: currentBoxScope,
-    beginTBDraft: (action: ProjectTransactionAction, admit?: () => boolean) => stageTBDraft('Start TB group', action, admit, true),
-    acceptTBDraft, cancelTBDraft,
-    beginBoxImport: () => { cancelTBDraft(); return owner.beginBoxImport(); }, isCurrentBoxImport: (token: ReturnType<typeof owner.beginBoxImport>) => publication.activeWorkspace === 'construction' && owner.isCurrentBoxImport(token), invalidateBoxImports: owner.invalidateBoxImports };
+    beginConstructionDraft: (tool: GroupTool, action: ProjectTransactionAction, admit?: () => boolean) => stageConstructionDraft('Open ' + tool, action, admit, tool),
+    acceptConstructionDraft, cancelConstructionDraft,
+    beginBoxImport: () => { cancelConstructionDraft(); return owner.beginBoxImport(); }, isCurrentBoxImport: (token: ReturnType<typeof owner.beginBoxImport>) => publication.activeWorkspace === 'construction' && owner.isCurrentBoxImport(token), invalidateBoxImports: owner.invalidateBoxImports };
 }
 export type GlobalProjectHistory = ReturnType<typeof createGlobalProjectHistory>;
