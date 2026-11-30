@@ -1,16 +1,16 @@
 # SVG Box Designer — Project Master
 
-## Current review checkpoint — merged PR #649, user-reported gaps (2026-11-25)
+## Current checkpoint — accepted through #657
 
-**MERGED, PARTIALLY USER-VERIFIED; NOT FULLY ACCEPTED.** PR #649 provided global chronological source entries, source hover/direct activation, simultaneous approved canvas construction and stable user zoom/pan. The user confirmed hover/source selection, chronology order and camera preservation, but further manual testing exposed (a) one top-level History item per TB connection rather than per TB *authoring session*, (b) absent OK when inspecting completed TB work, and (c) Drawing Dimension changes causing blanket BOX approval invalidation and hiding downstream output instead of selective compatible recomputation. Escape is not yet consistent across modules. These are **confirmed user observations**, not fixed functionality.
+GitHub `main` at `bcdf200bd12c4277819548fa0e2202d5c4dc0180` is the accepted baseline. Supported Drawing coordinate changes preserve closed Line panel and edge identities and can regenerate compatible applied BOX operations. Failed operations retain definitions and diagnostics, and invalid output is blocked from export. Mixed TB/W/S composition supports compatible contributions on the same panel. Each working source owns its construction and manufacturing output.
 
-**APPROVED REQUIREMENT — NOT YET IMPLEMENTED**
+TB, W and S use a shared owner draft for groups, standalone connections and History edits. Apply previews. OK accepts the session. Cancel and Escape preserve accepted output and both stacks. The approved next change makes OK evaluate and accept matching geometry even without a prior Apply. This PR is pending user browser acceptance. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 
-The target is documented in [History/UI correction contract](docs/GLOBAL_WORKSPACE_UI_SPECIFICATION.md#approved-correction-target--history-groups-diagnostics-ok-and-escape-2026-11-25) and [Sketch-to-BOX dependency contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#approved-update-target--sketch-to-box-dependency-continuity-and-panel-manager-diagnostics-2026-11-25). Existing Sketch, Line, panel and edge IDs form the starting provenance; do not introduce a disconnected identity system. Future invalid dependents remain stored and diagnosable (red `!`/triangle on their History entries), while Panel Manager warns about incomplete potential panels. Do not claim full Stage E dependency regeneration is implemented.
+Group highlighting, automatic diagnostics after Finish Sketch, incomplete-contour PM warnings and native Save/Open remain open. Broader Stage E, curved manufacturing transfer and multi-source export remain future work. [Roadmap](ROADMAP.md#current-box-and-drawing-work)
 
 ## Stage C.2 PR 5 — BOX source selection and operation history
 
-PR #648 passed the user's six Drawing-to-BOX acceptance scenarios. PR #649 merged and was partially user-verified as described above. Click an approved Sketch to work on it immediately. A Sketch requiring review opens its Panel Manager. All approved Sketches show their own applied construction in their Drawing colors. Only the working source accepts assignments or supplies manufacturing export.
+PR #648 passed the user's six Drawing-to-BOX acceptance scenarios. PR #649 merged and was partially user-verified at that checkpoint. Click an approved Sketch to work on it immediately. A Sketch requiring review opens its Panel Manager. All approved Sketches show their own applied construction in their Drawing colors. Only the working source accepts assignments or supplies manufacturing export.
 
 Drawing and BOX share one permanent History row. Each entry retains its creation position and points to the current Sketch or BOX definition. Zoom, pan and Fit belong to the user after the initial framing. [Interaction contract](docs/GLOBAL_WORKSPACE_UI_SPECIFICATION.md#box-selection-history-and-camera)
 
@@ -18,7 +18,7 @@ Drawing and BOX share one permanent History row. Each entry retains its creation
 
 A Sketch already holds many shapes. BOX discovers each Sketch from the project and identifies its supported closed Line contours. Panel Manager assigns thickness per panel and approves the current geometry of one Sketch. TB and W connect panels only within that Sketch. Neutral BOX offers Panel Manager on the tool rail. One eligible Sketch becomes the working source on approval. PR 5 also supports selecting among eligible Sketches directly on the canvas.
 
-Every accepted geometric edit requires fresh approval for that Sketch, including a new open Line. Existing panel thicknesses and construction records survive when their identities still resolve. Other Sketches and imported SVG retain their own BOX state. Source review and Drawing geometry travel together through global Undo/Redo. PR #648 received user browser acceptance. [Source and export boundaries](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#drawing-panel-sources)
+At #648, each accepted geometric edit required fresh approval. The current checkpoint above covers the accepted Stage E.1 continuation. Existing panel thicknesses and construction records survive when their identities still resolve. Other Sketches and imported SVG retain their own BOX state. Source review and Drawing geometry travel together through global Undo/Redo. PR #648 received user browser acceptance. [Source and export boundaries](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#drawing-panel-sources)
 
 ## Stage C.2 PR 3 — Sketch History and editing
 

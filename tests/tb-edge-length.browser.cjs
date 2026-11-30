@@ -98,6 +98,14 @@ const assert = require('node:assert/strict');
     assert.match(await page.locator('.notice:not(.inline-notice)').innerText(),/incompatible source edge lengths/);
     assert.equal(await group2.locator('.history-diagnostic-marker').count(),1);
     assert.deepEqual(await contours(0),partial);
+    // Even an unchanged, individually valid operation cannot acknowledge a blocked source.
+    await group1.click();
+    await ok();
+    assert.match(await page.locator('.notice:not(.inline-notice)').innerText(),/TB2 has incompatible source edge lengths/);
+    assert.ok(await overlay.getByRole('button',{name:'Cancel',exact:true}).isVisible());
+    assert.deepEqual(await historyIds(),groupIds);
+    assert.deepEqual(await contours(0),partial);
+    assert.ok(await exportButton.isDisabled());
 
     await selectSketch('Sketch 2');
     assert.deepEqual(await contours(0),partial);
@@ -118,6 +126,6 @@ const assert = require('node:assert/strict');
     assert.equal(await exportButton.isEnabled(),true);
     const [repaired] = await Promise.all([page.waitForEvent('download'),exportButton.click()]);
     assert.equal(repaired.suggestedFilename(),'svg-box-designer-applied.svg');
-    console.log('PASS Chromium: shared-panel TB isolation, strict Apply, inactive contours, independent export and automatic repair');
+    console.log('PASS Chromium: shared-panel TB isolation, strict Apply and OK, inactive contours, independent export and automatic repair');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

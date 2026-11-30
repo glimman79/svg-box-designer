@@ -73,8 +73,9 @@ for (const tool of ['TB','W','S']) {
     assert.equal(finished.box.displayConnectionId,null);
     assert.equal(finished.box.assignmentTargetConnectionId,null);
     assert.equal(finished.box.selectedEdgeId,null);
-    assert.equal(finished.box.generatedGeometrySnapshot,initial.box.generatedGeometrySnapshot);
-    assert.equal(api.needsBoxGeometryApply(finished.box),true);
+    assert.notEqual(finished.box.generatedGeometrySnapshot,initial.box.generatedGeometrySnapshot);
+    assert.deepEqual(finished.box.appliedGeometryInputs,api.appliedGeometryInputs(finished.box));
+    assert.equal(api.needsBoxGeometryApply(finished.box),false);
     c.undoLastEdit(); assert.equal(owner.getSnapshot(),initial);
     c.redoLastEdit(); assert.equal(owner.getSnapshot(),finished);
   });
@@ -450,7 +451,7 @@ test('TB Finish rejects empty, one-edge, duplicate-role and incompatible pairs a
   assert.deepEqual(finished.box.edgeAssignments,complete.edgeAssignments);
   assert.equal(finished.box.connections.TB1.properties.fingerWidthMm,12);
   assert.equal(finished.box.connections.TB2,undefined);
-  assert.equal(finished.box.generatedGeometrySnapshot,accepted.box.generatedGeometrySnapshot);
+  assert.notEqual(finished.box.generatedGeometrySnapshot,accepted.box.generatedGeometrySnapshot);
   const rows=finished.chronology.filter(e=>e.kind==='TB');
   assert.equal(rows.length,1); assert.equal(rows[0].groupId,groupId);
   assert.equal(owner.getHistory().undo.length,tape.undo.length+1);
@@ -477,7 +478,7 @@ test('TB multiple connections and unused authored trailing definition finish as 
   assert.equal(owner.getSnapshot().chronology.filter(e=>e.kind==='TB').length,1);
 });
 
-test('TB Apply before OK is staged and cancellable; OK accepts staged output; older accepted groups and History reopening survive Escape', () => {
+test('TB Apply before OK is staged and cancellable; OK accepts equivalent fresh output; older accepted groups and History reopening survive Escape', () => {
   const {context:c,projectOwner:owner} = newTBHarness();
   const accepted=owner.getSnapshot(), tape=owner.getHistory();
   c.startGroup('TB'); c.assignSelectedLabelToEdge(edge('a',0)); c.assignSelectedLabelToEdge(edge('b',0));
@@ -489,7 +490,7 @@ test('TB Apply before OK is staged and cancellable; OK accepts staged output; ol
   c.applyPanelPaths(); assert.equal(c.errorMessage,'');
   const output=owner.getBoxScope().box.generatedGeometrySnapshot;
   c.finishGroup('TB'); assert.equal(c.errorMessage,'');
-  assert.equal(owner.getSnapshot().box.generatedGeometrySnapshot,output);
+  assert.deepEqual(owner.getSnapshot().box.generatedGeometrySnapshot.generatedGeometry,output.generatedGeometry);
   assert.deepEqual(owner.getSnapshot().box.appliedGeometryInputs,api.appliedGeometryInputs(owner.getSnapshot().box));
   const finished=owner.getSnapshot(), row=finished.chronology.find(e=>e.kind==='TB');
   const finishedTape=owner.getHistory();
@@ -502,7 +503,7 @@ test('TB Apply before OK is staged and cancellable; OK accepts staged output; ol
   assert.equal(owner.getSnapshot().box.connections,finished.box.connections);
   assert.equal(owner.getSnapshot().box.edgeAssignments,finished.box.edgeAssignments);
   assert.equal(owner.getSnapshot().box.completedTBGroups,finished.box.completedTBGroups);
-  assert.equal(owner.getSnapshot().box.generatedGeometrySnapshot,output);
+  assert.equal(owner.getSnapshot().box.generatedGeometrySnapshot,finished.box.generatedGeometrySnapshot);
   assert.equal(owner.getSnapshot().chronology.find(e=>e.kind==='TB'),row);
 });
 
@@ -564,7 +565,7 @@ test('S Finish uses the same slot placement limits as explicit Apply', () => {
   assert.equal(owner.getSnapshot(),accepted); assert.equal(owner.getHistory(),tape);
 });
 
-test('Wall OK retains the last Apply inputs when the next member is authored after the preview', () => {
+test('Wall OK includes a member authored after the preview in the applied output and stamp', () => {
   const {context:c,projectOwner:owner}=newTBHarness();
   c.startGroup('W');
   c.assignSelectedLabelToEdge(edge('a',0)); c.assignSelectedLabelToEdge(edge('b',0));
@@ -574,9 +575,52 @@ test('Wall OK retains the last Apply inputs when the next member is authored aft
   c.finishGroup('W'); assert.equal(c.errorMessage,'');
   const accepted=owner.getSnapshot().box, stamp=accepted.appliedGeometryInputs;
   assert.deepEqual(accepted.activeWallGroup.connectionIds,['W1','W2']);
-  assert.deepEqual(stamp.activeWallGroup.connectionIds,['W1']);
-  assert.equal(stamp.connections.W2,undefined);
-  assert.equal(accepted.generatedGeometrySnapshot,preview);
-  assert.equal(api.needsBoxGeometryApply(accepted),true);
-  assert.equal(api.evaluateAppliedGeometry({...accepted,...stamp},'mixed').snapshot,preview);
+  assert.deepEqual(stamp.activeWallGroup,accepted.activeWallGroup);
+  assert.deepEqual(stamp.connections.W2,accepted.connections.W2);
+  assert.notDeepEqual(accepted.generatedGeometrySnapshot.generatedGeometry,preview.generatedGeometry);
+  assert.equal(api.needsBoxGeometryApply(accepted),false);
+  assert.equal(api.evaluateAppliedGeometry(accepted,'mixed').snapshot,accepted.generatedGeometrySnapshot);
+});
+
+test('mixed authority rejection on OK preserves valid preview, draft and accepted history', () => {
+  const {context:c,projectOwner:owner}=newTBHarness();
+  c.startGroup('TB'); c.assignSelectedLabelToEdge(edge('a',0)); c.assignSelectedLabelToEdge(edge('b',2));
+  c.finishGroup('TB'); assert.equal(c.errorMessage,'');
+  c.updateProjectSettings({kerfMm:.42}); c.undoLastEdit();
+  const accepted=owner.getSnapshot(), tape=owner.getHistory();
+  c.startGroup('W'); c.assignSelectedLabelToEdge(edge('a',1)); c.assignSelectedLabelToEdge(edge('b',3));
+  c.selectConnection('W1');
+  edit(c,'W1','W',{fingerWidthMm:10,isFingerWidthManual:true});
+  c.applyPanelPaths(); assert.equal(c.errorMessage,'');
+  const preview=owner.getBoxScope().box.generatedGeometrySnapshot;
+  assert.notEqual(preview,accepted.box.generatedGeometrySnapshot);
+  edit(c,'W1','W',{fingerWidthMm:30,isFingerWidthManual:true});
+  const draft=owner.getPublication().constructionDraft;
+  c.finishGroup('W'); assert.match(c.errorMessage,/Unable to compose panel geometry:.*RECONCILIATION_FAILURE/);
+  assert.equal(owner.getSnapshot(),accepted);
+  assert.equal(owner.getHistory(),tape);
+  assert.equal(owner.getPublication().constructionDraft,draft);
+  assert.equal(owner.getBoxScope().box.generatedGeometrySnapshot,preview);
+  assert.equal(owner.getBoxScope().box.connections.W1.properties.fingerWidthMm,30);
+  c.closeBoxTool();
+  assert.equal(owner.getSnapshot(),accepted); assert.equal(owner.getHistory(),tape);
+  c.redoLastEdit(); assert.equal(owner.getSnapshot().box.projectSettings.kerfMm,.42);
+});
+
+test('reverting a previewed Wall edit closes on OK without replacing accepted geometry or Redo', () => {
+  const {context:c,projectOwner:owner}=newTBHarness();
+  c.startGroup('W'); c.assignSelectedLabelToEdge(edge('a',0)); c.assignSelectedLabelToEdge(edge('b',0));
+  edit(c,'W1','W',{fingerWidthMm:10,isFingerWidthManual:true});
+  c.finishGroup('W'); assert.equal(c.errorMessage,'');
+  c.updateProjectSettings({kerfMm:.42}); c.undoLastEdit();
+  const accepted=owner.getSnapshot(), tape=owner.getHistory();
+  c.boxTransactions.beginConstructionDraft('W',box=>({...box,displayConnectionId:'W1',assignmentTargetConnectionId:'W1'}));
+  edit(c,'W1','W',{fingerWidthMm:15,isFingerWidthManual:true});
+  c.applyPanelPaths(); assert.equal(c.errorMessage,'');
+  assert.notEqual(owner.getBoxScope().box.generatedGeometrySnapshot,accepted.box.generatedGeometrySnapshot);
+  edit(c,'W1','W',{fingerWidthMm:10,isFingerWidthManual:true});
+  c.finishGroup('W'); assert.equal(c.errorMessage,'');
+  assert.equal(owner.getPublication().constructionDraft,null);
+  assert.equal(owner.getSnapshot(),accepted);
+  assert.equal(owner.getHistory(),tape);
 });

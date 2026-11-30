@@ -1,8 +1,6 @@
-import { hasUnappliedAuthoring } from './boxSources';
 import { assignedConnectionIds } from './assignmentBuckets';
 import { connectionGroups, constructionGroupField, type GroupTool } from './connectionGroups';
-import { boxStateFields, type BoxStateSource } from './projectState';
-import { projectDataEqual } from './projectDataEqual';
+import type { BoxStateSource } from './projectState';
 import { planSConnection } from './sGeometry';
 import { validateTBGroupMembers } from './tbWorkflow';
 import { validateWallConnection } from './wallAuthoring';
@@ -23,7 +21,6 @@ export function constructionMembers(box: BoxStateSource, target: Target, accepte
 export function finishConstructionSession(box: BoxStateSource, target: Target, accepted: BoxStateSource, validateOnly = false) {
   const { tool } = target;
   const group = connectionGroups(box, tool).find(g => g.groupId === target.groupId);
-  if (!validateOnly && !group?.isActive && projectDataEqual(boxStateFields(box).data, boxStateFields(accepted).data)) return box;
   const ids = group?.connectionIds ?? [];
   const assigned = new Set(Object.values(box.edgeAssignments).flatMap(assignedConnectionIds));
   let end = ids.length;
@@ -59,22 +56,6 @@ export function finishConstructionSession(box: BoxStateSource, target: Target, a
       next.connections = { ...box.connections };
       for (const id of trailing) delete next.connections[id];
     }
-    const stamp = box.appliedGeometryInputs;
-    if (stamp && stamp !== accepted.appliedGeometryInputs) {
-      // Reconcile the last Apply, even when more members were authored afterwards.
-      const appliedIds = new Set(Object.values(stamp.edgeAssignments).flatMap(assignedConnectionIds));
-      const unused = ids.filter(id => stamp.connections[id] && !accepted.connections[id] && !appliedIds.has(id));
-      const connections = { ...stamp.connections };
-      for (const id of unused) delete connections[id];
-      const wall = stamp.activeWallGroup;
-      next.appliedGeometryInputs = { ...stamp, connections,
-        activeWallGroup: tool === 'W' && wall?.groupId === group.groupId
-          ? { ...wall, isActive: false, connectionIds: wall.connectionIds.filter(id => !unused.includes(id)) } : wall };
-    }
-  }
-  if (!next.svgModel.drawingSource) {
-    if (!next.appliedGeometryInputs || hasUnappliedAuthoring(next, next.appliedGeometryInputs)) next.constructionNeedsApply = true;
-    else if (next.constructionNeedsApply) next.constructionNeedsApply = undefined;
   }
   return next;
 }

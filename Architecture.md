@@ -4,15 +4,15 @@
 
 The imported SVG retains its existing BOX state. Each Drawing Sketch operation can supply another independent BOX state with a derived millimetre geometry model. Drawing owns all editable entities and solved positions. The adapter directs Panel Manager, construction, manufacturing settings and output to the inspected or working source. The generators, composition, FinalGeometry and compensation operate on that source only.
 
-The project transaction validates changes to Sketch-owned assignments against current panel edges. A Drawing edit updates the permanent operation and its derived source in the same frame. A previous generated snapshot survives for Undo and diagnosis. A changed source requires review and explicit Geometry Apply before stale output can be exported. [Panel provenance and limitations](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#drawing-panel-sources)
+The project transaction validates changes to Sketch-owned assignments against current panel edges. A Drawing edit updates the permanent operation and its derived source in the same frame. Compatible Drawing edits regenerate from the applied input stamp in the same transaction, preserving working output and recording diagnostics for blocked construction. Topology changes require review. The previous frame survives for exact Undo and Redo. [Panel provenance and limitations](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#drawing-panel-sources)
 
 ### Canvas presentation and export
 
-PR 5 projects each approved Sketch through its own stored composition snapshot, FinalGeometry and manufacturing settings. The active preview also supplies its export. Other Sketches contribute read-only canvas paths. A changed Sketch shows its current Drawing members in grey. Reapproval restores eligibility and explicit Apply restores its manufacturing output.
+The canvas projects each approved Sketch through its own composition snapshot, FinalGeometry and manufacturing settings. Other Sketches contribute read-only canvas paths. Export uses only the working source and is unavailable while a construction draft is open, a source awaits review, applied output is stale, or dependency errors remain.
 
 ## Project-owned operation chronology
 
-The project owner appends stable references inside the transaction that creates a Sketch, first approves PM, accepts the first assignment or explicit parameter edit in a TB/W/S group, adds a standalone connection, or records manufacturing settings. Array position gives global creation order. A BOX entry has an opaque lifetime ID, a source operation ID (or the imported SVG authority), and a reference to the group or standalone connection where applicable. Groups own their member lists. New group IDs are opaque and independent of reusable connection labels. Editing a definition preserves its entry. The shared row traverses this array directly in Drawing and BOX. Every global frame captures it. Undoing creation removes the entry and Redo restores the same lifetime and position. Evicting an executable transition leaves the current project's operation references intact.
+The project owner appends stable references inside the transaction that creates a Sketch, first approves PM, accepts a TB/W/S group or standalone connection on OK, or records manufacturing settings. Array position gives global creation order. A BOX entry has an opaque lifetime ID, a source operation ID (or the imported SVG authority), and a reference to the group or standalone connection where applicable. Groups own their member lists. New group IDs are opaque and independent of reusable connection labels. Editing a definition preserves its entry. The shared row traverses this array directly in Drawing and BOX. Every global frame captures it. Undoing creation removes the entry and Redo restores the same lifetime and position. Evicting an executable transition leaves the current project's operation references intact.
 
 On admission of a per-connection timeline, the earliest recorded member of a known group supplies the permanent ID and position. Later members resolve through the same group. Older S data sometimes retained only the latest session. Members with no known group remain individually accessible. An unassigned single active draft without evidence of authoring does not establish a group entry. None of these decisions rewrite assignments or generated output.
 
@@ -38,9 +38,11 @@ The project stores one ordered, versioned operation per Drawing Sketch. Each ope
 
 The global runtime publishes the active workspace, history position, immutable project root, revision and session together. Project-edit entries retain an admitted frame and the originating module. Workspace-navigation entries carry only the source and destination. Traversal of navigation reuses the live frame and owner root, including current BOX inspection context. Both transition kinds share one combined capacity of 30. Clear Without Saving publishes the canonical empty project and neutral Drawing in a fresh session. [Publication and restore contract](docs/GLOBAL_HISTORY_CUTOVER.md)
 
-## Stage C PR 6 construction publication boundary
+## Construction publication boundary
 
-Construction commands prepare a complete BOX candidate from the current shared owner using the existing BOX transaction adapter. Group and connection helpers run before publication. The owner publishes once with the local history already advanced. Applied output retains its snapshot through authoring and local restore. [Construction transaction architecture](docs/BOX_CONSTRUCTION_TRANSACTIONS.md).
+The accepted #657 owner holds one source-bound `ConstructionDraft` alongside the accepted project and global tape. The BOX adapter prepares candidates from that draft, checks the current source and interaction epoch, and publishes accepted data and chronology through the global owner. Draft edits and Apply previews leave the accepted root and both stacks intact.
+
+In this PR, pending user acceptance, OK finalizes membership and removes unused trailing placeholders before using the same strict evaluation as Apply. The adapter submits the definitions, matching geometry, applied inputs and manufacturing settings together. Rejected evaluation preserves the current draft and preview. Drawing regeneration continues to evaluate compatible batches from the previously applied inputs. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 
 ## Stage C PR 5 BOX publication boundary
 

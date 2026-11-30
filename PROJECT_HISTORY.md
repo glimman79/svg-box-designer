@@ -1,6 +1,15 @@
 # SVG Box Designer — Project History
 
-## User acceptance findings after merged PR #649 (2026-11-25)
+## BOX lifecycle and Drawing dependency checkpoint — November 2026
+
+- **November 26, merged #654.** TB authoring moved into a discardable draft. Cancel and Escape preserve both global history stacks. Export is blocked while the draft is open. [PR #654](https://github.com/glimman79/svg-box-designer/pull/654)
+- **November 27, merged #655.** The user confirmed the Drawing-to-BOX mismatch and recovery behavior. A supported coordinate edit preserves Panel Manager approval. When a connection fails, its definition and History identity survive with a diagnostic, and compatible output remains available on the canvas. Repair can regenerate the blocked output from the accepted input. [PR #655](https://github.com/glimman79/svg-box-designer/pull/655)
+- **November 27, merged #656.** The user confirmed mixed TB and Wall construction and export. The fix preserved terminal-run lineage when mixed panel composition clipped a run at a corner. The composition bug predated #655. [PR #656](https://github.com/glimman79/svg-box-designer/pull/656)
+- **November 30, merged #657.** The user browser-tested and accepted the shared TB/W/S lifecycle. New groups, standalone connections and reopened History operations use one source-bound owner draft. Apply previews, OK is the acceptance boundary, and Cancel or Escape discards the draft with exact Redo preservation. [PR #657](https://github.com/glimman79/svg-box-designer/pull/657)
+
+GitHub `main` was verified directly on November 30 at `bcdf200bd12c4277819548fa0e2202d5c4dc0180`. The user then approved automatic evaluation of the latest geometry on OK. This PR implements and tests that decision. Review and user browser acceptance are pending. [Approved OK contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md#automatic-apply-on-ok)
+
+## Historical user acceptance findings after merged PR #649 (2026-11-25)
 
 The user tested the global History/canvas corrections. Source hover, direct Sketch activation, interleaved entry order, and persistent zoom/pan behaved as requested. Further testing uncovered that TB1/TB2 created during one TB authoring session appear as separate top-level History entries; reopening a completed TB session does not expose OK; and a Driving Dimension change to an existing Sketch invalidates Panel Manager broadly and hides existing TB/W output rather than recomputing compatible panel/edge relationships.
 
@@ -1220,7 +1229,7 @@ The stale early-product README and overlapping root Architecture document were c
 
 Central documentation was consolidated around `ROADMAP.md` as future-direction and feature-status authority, `PROJECT_MASTER.md` as current-state authority, and the new `REGLER_FOR_CHATT_MED_CHATGPT.md` collaboration rules with a systematic post-acceptance synchronization cycle. Product terminology was clarified at milestone level: the chained tool historically named Line is the Profile foundation, J means Joint, P means Pattern, and historical P1 was not carried forward as a product identity.
 
-## 13. Current Development Position
+## 13. Historical Development Position
 
 v1.2 remains the locked Box / Construction baseline. TB and rectangular W are accepted; current S is implemented but incomplete. Drawing is now substantially implemented post-v1.2. Current implementation truth is summarized in `PROJECT_MASTER.md` and code; future status and direction for Puzzle, Joint, Pattern, assembly angles, angle-aware variants, static 3D Preview, and a shared ProjectDocument are classified in `ROADMAP.md`. The 2026-11-03 decision in §11.27 extends that direction with simple 3D Modeling, global history, native project persistence and cross-module dependencies; none is implemented by this documentation update.
 

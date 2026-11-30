@@ -1,6 +1,16 @@
 # Unreleased
 
-## Stage C.2 PR 5 — Pending manual acceptance
+## BOX — Automatic Apply on OK (pending review and user browser acceptance)
+
+- OK evaluates TB, Wall and Slot using the latest parameters and assignments. A valid result is accepted in one Undo step and can be exported immediately when the existing export requirements are met. Apply remains available for preview.
+
+## BOX — Accepted corrections through #657
+
+- Cancel or Escape discards draft construction without losing Redo. TB, Wall and Slot now share this workflow for new and reopened work. [#654](https://github.com/glimman79/svg-box-designer/pull/654) · [#657](https://github.com/glimman79/svg-box-designer/pull/657)
+- Compatible Drawing edits retain working construction. An invalid connection keeps its History entry and diagnostic until repaired. [#655](https://github.com/glimman79/svg-box-designer/pull/655)
+- Fixed mixed panel corners that could block valid TB and Wall output and export. [#656](https://github.com/glimman79/svg-box-designer/pull/656)
+
+## Historical Stage C.2 PR 5 changes
 
 - Click a Sketch inside a closed panel or near its outline. Hover identifies the entire Sketch. Approved sources activate immediately and unapproved sources open Panel Manager.
 - Keep applied constructions visible across Sketches in their Drawing colors. Zoom and pan persist through tool changes, Apply and source selection.
@@ -9,7 +19,7 @@
 ## Stage C.2 PR 4 — Drawing-to-BOX panels
 
 - Use Panel Manager in BOX to assign thickness to one or more closed Line panels from a finished Sketch. Choose the working Sketch when several are eligible.
-- Editing geometry returns that Sketch to light grey for review. Undo restores its prior approval and manufacturing state.
+- At the #648 checkpoint, editing geometry returned that Sketch to light grey for review. Undo restored its prior approval and manufacturing state. The accepted corrections above extend this for compatible edits.
 - Hover a completed Sketch to highlight all its members. Blue, rust and green distinguish the first three Sketches. Inactive references are lighter during editing.
 
 ## Stage C.2 PR 3 — Sketch History and UI consistency
