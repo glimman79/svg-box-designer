@@ -157,6 +157,7 @@ export type DrawingInteractionBoundary = {
 type DrawingWorkspaceProps = {
   definitions: readonly SketchDefinition[];
   editingSketchId: string | null;
+  hoveredSketchOperationId?: string;
   onNewSketch: () => void;
   onFinishSketch: () => void;
   onOpenSketch: (operationId: string) => void;
@@ -195,7 +196,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
 }
 
 function DrawingCanvas({
-  document, definitions, commandRef, editingSketchId, onNewSketch, onFinishSketch, onOpenSketch,
+  document, definitions, commandRef, editingSketchId, hoveredSketchOperationId, onNewSketch, onFinishSketch, onOpenSketch,
   ownedDocumentRef,
   publishDrawingEdit,
   viewBox,
@@ -207,6 +208,9 @@ function DrawingCanvas({
   isActive = true,
 }: DrawingWorkspaceProps & { commandRef: RefObject<HTMLButtonElement | null> }) {
   const [hoveredOwner, setHoveredOwner] = useState<string | null>(null);
+  const highlightedOperationId = hoveredSketchOperationId ?? hoveredOwner;
+  const highlightActiveSketch = !!hoveredSketchOperationId && definitions.some(({ operation, sketch }) =>
+    operation.id === hoveredSketchOperationId && sketch.id === editingSketchId);
   const [overlapIds, setOverlapIds] = useState<readonly string[]>([]);
   const toolSidebarRef = useRef<HTMLElement>(null);
   const canvasFrameRef = useRef<HTMLDivElement>(null);
@@ -395,6 +399,7 @@ function DrawingCanvas({
   }, [setViewBox]);
 
   useCadWheelCapture(svgRef, (event) => {
+    setHoveredOwner(null);
     const svg = svgRef.current;
     if (!svg) return;
     const bounds = svg.getBoundingClientRect();
@@ -720,7 +725,7 @@ function DrawingCanvas({
   });
   const { isPanning, panHandlers, cancelPan } = useCadPanGesture({
     viewportRef: svgRef,
-    onPanStart: () => { setCadCursor(null); setDrawingSnap(null); drawingSnapRef.current = null; },
+    onPanStart: () => { setHoveredOwner(null); setCadCursor(null); setDrawingSnap(null); drawingSnapRef.current = null; },
     onPan: ({ dx, dy }) => {
       const matrix = svgRef.current?.getScreenCTM();
       if (!matrix) return;
@@ -1340,6 +1345,7 @@ function DrawingCanvas({
     interactionRef.current = {
       settle: () => { flushDrawingProfileCommit(pendingProfileClickRef, window); },
       leaveWorkspace: () => {
+        setHoveredOwner(null);
         setOverlapIds([]);
         flushDrawingProfileCommit(pendingProfileClickRef, window);
         releasePointerGestures();
@@ -1351,6 +1357,7 @@ function DrawingCanvas({
         return () => scheduleDrawingProfileCommit(pendingProfileClickRef, window, pending.commit);
       },
       invalidate: () => {
+        setHoveredOwner(null);
         setOverlapIds([]);
         cancelPendingDrawingGestures();
         setEditingDimensionId(null);
@@ -1466,7 +1473,7 @@ function DrawingCanvas({
           <button type="button" className={`cad-tool-button drawing-utility-tool${constraintsPanelOpen ? ' is-active' : ''}`} aria-pressed={constraintsPanelOpen} onPointerDown={(event) => { if (event.button === 0) { event.preventDefault(); setConstraintsPanelOpen((open) => !open); } }} onClick={(event) => { if (event.detail === 0) setConstraintsPanelOpen((open) => !open); }}>Constraints</button>
         </div>, headerToolsHost)}
         <div ref={canvasFrameRef} className="canvas-frame">
-          {hoveredOwner && !overlapIds.length && <div className="drawing-status sketch-hover-label" role="tooltip">
+          {!hoveredSketchOperationId && hoveredOwner && !overlapIds.length && <div className="drawing-status sketch-hover-label" role="tooltip">
             {hoveredOwner === 'overlap' ? 'Overlapping Sketches · double-click to choose' :
               definitions.find(d => d.operation.id === hoveredOwner)?.sketch.name + ' · double-click to edit'}
           </div>}
@@ -1525,12 +1532,12 @@ function DrawingCanvas({
             <rect className="drawing-grid-plane" x={viewBox.x} y={viewBox.y} width={viewBox.width} height={viewBox.height} fill="url(#drawing-grid)" />
             {gridHierarchy.majorSpacing !== null && <rect className="drawing-grid-plane drawing-major-grid-plane" x={viewBox.x} y={viewBox.y} width={viewBox.width} height={viewBox.height} fill="url(#drawing-major-grid)" />}
             {definitions.filter(({ sketch }) => sketch.id !== editingSketchId).map(({ operation, sketch }) =>
-              <ReferenceSketch key={operation.id} sketch={sketch} highlighted={operation.id === hoveredOwner} color={editingSketchId === null ? neutralSketchColor(operation) : undefined} />)}
+              <ReferenceSketch key={operation.id} sketch={sketch} highlighted={operation.id === highlightedOperationId} color={editingSketchId === null ? neutralSketchColor(operation) : undefined} />)}
             {activeSketch && <g className="drawing-coordinate-plane" aria-label="Drawing axes and origin">
               <line className="drawing-axis drawing-x-axis" aria-label="X axis" x1={viewBox.x} y1={DRAWING_ORIGIN.y} x2={viewBox.x + viewBox.width} y2={DRAWING_ORIGIN.y} />
               <line className="drawing-axis drawing-y-axis" aria-label="Y axis" x1={DRAWING_ORIGIN.x} y1={viewBox.y} x2={DRAWING_ORIGIN.x} y2={viewBox.y + viewBox.height} />
             </g>}
-            <g className="drawing-sketch-geometry" aria-label="Committed sketch geometry">
+            <g className="drawing-sketch-geometry" data-highlighted={highlightActiveSketch || undefined} aria-label="Committed sketch geometry">
               {activeSketch && resolvedLines.map((entity) => (
                 <line key={entity.id} data-sketch-line-id={entity.id} data-constraint-state={getGeometryConstraintVisualState(activeSketch, { kind: 'line', lineId: entity.id })} data-inference-target={segmentCursor?.lineReference?.targetLineId === entity.id ? segmentCursor.lineReference.relation : undefined} className={`drawing-geometry-entity drawing-interactive-hit ${geometryConstraintVisualClass(getGeometryConstraintVisualState(activeSketch, { kind: 'line', lineId: entity.id }))}${segmentCursor?.lineReference?.targetLineId === entity.id ? ' is-inference-target' : ''}${dimensionPreselection?.kind === 'line' && dimensionPreselection.lineId === entity.id ? ' is-dimension-preselected' : ''}${dimensionTool.phase === 'lineTargetSelected' && dimensionTool.line.entityId === entity.id ? ' is-dimension-preselected' : ''}${geometryPreselection?.kind === 'line' && geometryPreselection.lineId === entity.id ? ' is-geometry-preselected' : ''}${drawingGeometrySelectionClass(selectedGeometry, { kind: 'line', lineId: entity.id })}${geometryDrag?.target.kind === 'line' && geometryDrag.target.lineId === entity.id ? ' is-geometry-dragging' : ''}`} x1={entity.start.x} y1={entity.start.y} x2={entity.end.x} y2={entity.end.y} />
               ))}

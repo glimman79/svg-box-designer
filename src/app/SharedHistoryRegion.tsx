@@ -5,14 +5,14 @@ import type { SupportedWorkspace } from './drawingTypes';
 import { isGroupTool } from './connectionGroups';
 import type { BoxSources, BoxStateSource } from './projectState';
 
-export function SharedHistoryRegion({ workspace, definitions, chronology, editingSketchId, onOpenSketch, onOpenBox, onHoverBox, selectedBoxEntry, sources, imported, inspectedEntryId }: {
+export function SharedHistoryRegion({ workspace, definitions, chronology, editingSketchId, onOpenSketch, onOpenBox, onHoverOperation, selectedBoxEntry, sources, imported, inspectedEntryId }: {
   workspace: SupportedWorkspace;
   definitions: readonly SketchDefinition[];
   chronology: OperationChronology;
   editingSketchId: string | null;
   onOpenSketch: (operationId: string) => void;
   onOpenBox: (entry: BoxChronologyEntry) => void;
-  onHoverBox?: (id: string | null) => void;
+  onHoverOperation?: (id: string | null) => void;
   selectedBoxEntry?: string;
   sources?: BoxSources;
   imported: BoxStateSource;
@@ -50,9 +50,9 @@ export function SharedHistoryRegion({ workspace, definitions, chronology, editin
             disabled={editingSketchId !== null} aria-pressed={workspace === 'construction' && entry.id === selectedBoxEntry}
             aria-label={!definition && entry.kind === 'PM' ? 'Panel Manager, opens Panel Manager panel' : undefined}
             title={diagnostic ? `${diagnostic.code}: ${diagnostic.message}` : name}
-            onPointerEnter={isGroupTool(entry.kind) && workspace === 'construction' ? () => onHoverBox?.(entry.id) : undefined}
-            onPointerLeave={isGroupTool(entry.kind) ? () => onHoverBox?.(null) : undefined}
-            onClick={() => { onHoverBox?.(null); onOpenBox(entry); }}>{diagnostic && <span className="history-diagnostic-marker" aria-label="Blocked output">!</span>}{name}</button>;
+            onPointerEnter={isGroupTool(entry.kind) && workspace === 'construction' ? () => onHoverOperation?.(entry.id) : undefined}
+            onPointerLeave={isGroupTool(entry.kind) ? () => onHoverOperation?.(null) : undefined}
+            onClick={() => { onHoverOperation?.(null); onOpenBox(entry); }}>{diagnostic && <span className="history-diagnostic-marker" aria-label="Blocked output">!</span>}{name}</button>;
         }
         if (!definition) return null;
         const { operation, sketch } = definition;
@@ -62,6 +62,8 @@ export function SharedHistoryRegion({ workspace, definitions, chronology, editin
         return <button key={operation.id} type="button" className="workflow-history-item sketch-history-item"
           data-operation-id={operation.id} aria-current={editing || undefined} disabled={unavailable}
           title={sketch.name + ' · ' + hint} aria-description={hint}
+          onPointerEnter={() => onHoverOperation?.(entry.id)}
+          onPointerLeave={() => onHoverOperation?.(null)}
           onDoubleClick={() => onOpenSketch(operation.id)}
           onClick={event => { if (event.detail === 0) onOpenSketch(operation.id); }}>
           <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" strokeWidth="1.7" stroke={neutralSketchColor(operation)}>

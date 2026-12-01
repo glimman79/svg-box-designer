@@ -14,7 +14,7 @@ A failed OK reports the reason, leaves the session open and preserves its last s
 
 ## Construction group ownership
 
-The user approved this contract for TB, W, S, and future group tools. The implementation awaits user browser acceptance. Each new session accepts one group, including single-pair sessions, automatically continued pairs, and pairs added explicitly. TB and W share manual Tab width and automatic mode across the group. S shares slot settings. A new pair inherits the current group's settings. Automatic values derive from each pair's own panel relationship.
+**Merged in #659 and user accepted.** All six browser checks passed on 2026-12-01 at `b1f17358316b0a6f0ca0c8868eaaa6a77186ddfc`. This ownership contract applies to TB, W, S and future group tools. Each new session accepts one group, including single-pair sessions, automatically continued pairs, and pairs added explicitly. TB and W share manual Tab width and automatic mode across the group. S shares slot settings. A new pair inherits the current group's settings. Automatic values derive from each pair's own panel relationship.
 
 History opens the exact source operation and allows shared parameter edits. The accepted member list, edge assignments and A/B roles are fixed. To change the pairs, delete the group and create new groups. Confirmed deletion evaluates the remaining source from the accepted frame, including when a draft was open. Successful deletion discards that draft and removes the group record, definitions, assignments and chronology entry together. Other claims on shared edges survive. If evaluation fails, the accepted frame and tape remain intact with guidance to repair the source or remaining operations. Undo and Redo restore the exact accepted frames.
 

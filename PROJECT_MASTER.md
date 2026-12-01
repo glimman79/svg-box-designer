@@ -1,12 +1,14 @@
 # SVG Box Designer — Project Master
 
-## Current checkpoint — accepted through #658
+## Current checkpoint — accepted through #659
 
-GitHub `main` at `89f5e46326301d055936346ba42fda764cc26dee` is the accepted baseline. Supported Drawing coordinate changes preserve closed Line panel and edge identities and can regenerate compatible applied BOX operations. Failed operations retain definitions and diagnostics, and invalid output is blocked from export. Mixed TB/W/S composition supports compatible contributions on the same panel. Each working source owns its construction and manufacturing output.
+GitHub `main` at `b1f17358316b0a6f0ca0c8868eaaa6a77186ddfc` is the accepted baseline for the Sketch highlight correction. Supported Drawing coordinate changes preserve closed Line panel and edge identities and can regenerate compatible applied BOX operations. Failed operations retain definitions and diagnostics, and invalid output is blocked from export. Mixed TB/W/S composition supports compatible contributions on the same panel. Each working source owns its construction and manufacturing output.
 
 TB, W and S use a shared source-bound draft. Apply previews. OK evaluates and accepts the latest definitions and matching output. Cancel and Escape preserve accepted output and both stacks. The user accepted #658 after all six browser checks passed on 2026-12-01. [PR #658](https://github.com/glimman79/svg-box-designer/pull/658)
 
-The approved group ownership and History selection change awaits user browser acceptance. A session owns all its completed A/B pairs and shared settings. History hover shows the operation’s attributable output and annotations. Reopening allows shared edits and whole-operation deletion. Automatic diagnostics after Finish Sketch, incomplete-contour PM warnings and native Save/Open remain open. Broader Stage E, curved manufacturing transfer and multi-source export remain future work. [Roadmap](ROADMAP.md#current-box-and-drawing-work)
+The user accepted merged #659 after all six browser checks passed on 2026-12-01. A group owns its fixed A/B membership and shared settings. History hover shows the group’s attributable output and annotations. Reopening allows shared edits and whole-operation deletion. [PR #659](https://github.com/glimman79/svg-box-designer/pull/659)
+
+Whole-Sketch History hover and working-source canvas hover in Select await user browser acceptance. Unified SVG-to-Sketch import is the next planned change. Automatic diagnostics after Finish Sketch, incomplete-contour PM warnings and native Save/Open remain open. Broader Stage E, curved manufacturing transfer and multi-source export remain future work. [Roadmap](ROADMAP.md#current-box-and-drawing-work)
 
 ## Stage C.2 PR 5 — BOX source selection and operation history
 
@@ -226,8 +228,9 @@ supersedes the earlier top-bar Fit placement: Fit stays only beside canvas zoom 
 Module tools belong on the left, Apply/Finish Group become relevant contextual canvas
 controls, and permanent construction history belongs at the bottom. These are future
 placement requirements, not implemented changes or new transaction boundaries.
-Open offers Open Project and Import SVG; SVG import always targets BOX. Native Save/Open
-must restore the complete editable project and its source relationships; Export remains
+Open distinguishes Open Project from Import SVG. Current SVG import targets BOX.
+Planned BOX import creates a Drawing Sketch. Native Save/Open
+must restore the complete editable project and its source relationships. Export remains
 output-oriented. Clear offers Save and Clear / Clear Without Saving / Cancel and
 permanently resets the whole project, all module states and Undo/Redo; it is not Undoable.
 Save must succeed before Save and Clear; failed/cancelled saves preserve work. Clearing

@@ -1,5 +1,11 @@
 # Unreleased
 
+## BOX — Group ownership and History selection (merged #659 and user accepted)
+
+All six user browser checks passed on 2026-12-01 at `b1f17358316b0a6f0ca0c8868eaaa6a77186ddfc`. [PR #659](https://github.com/glimman79/svg-box-designer/pull/659)
+
+- TB, Wall and Slot groups retain fixed A/B membership and support shared parameter edits and whole-group deletion. Group History hover displays attributable geometry and A/B annotations.
+
 ## BOX — Automatic Apply on OK (merged #658 and user accepted)
 
 All six user browser checks passed on 2026-12-01 at `89f5e46326301d055936346ba42fda764cc26dee`. [PR #658](https://github.com/glimman79/svg-box-designer/pull/658)
