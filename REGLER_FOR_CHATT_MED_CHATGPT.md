@@ -422,7 +422,7 @@ Den systematiska cykeln är:
 
 Dokumentationen får inte i förväg påstå att en funktion är implementerad. Under aktiv utveckling kan Roadmap fortsätta visa `PLANNED` eller `PARTIALLY IMPLEMENTED`. Synkroniseringen sker efter merge, webbläsarverifiering och acceptans, så att dokumentationen beskriver accepterad verklighet i stället för en avsikt.
 
-Dokumentationssynkronisering kan med fördel göras som en separat, fokuserad dokumentations-PR efter att den funktionella PR:en har mergats, webbläsartestats och accepterats. Den ska inte tvingas in i en funktionell PR om acceptans ännu saknas.
+Synkronisera dokumentationen för föregående accepterade PR senast i nästa PR. Gör vid behov en separat, fokuserad dokumentations-PR före nästa funktions-PR. Anteckna verifierad merge-SHA och faktisk användaracceptans så att statusen följer med vid chattbyte. För arbete som ännu inte har accepterats gäller fortsatt kraven på merge, webbläsarbevis och uttrycklig användaracceptans innan status uppdateras.
 
 ## 18. Kostnadsmedveten och riskbaserad utveckling med Codex (2026-11-25)
 

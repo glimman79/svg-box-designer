@@ -38,3 +38,15 @@ export function assignedConnectionIds(assignment: EdgeAssignment | EdgeAssignmen
   return [bucket?.edgeAssignment?.connectionId, ...(bucket?.slotAssignments ?? []).map(slot => slot.connectionId)]
     .filter((id): id is string => Boolean(id));
 }
+
+/** Project an assignment bucket by semantic connection identity. */
+export function filterAssignmentMembers(assignment: EdgeAssignment | EdgeAssignmentBucket, keep: (id: string) => boolean) {
+  const bucket = toEdgeAssignmentBucket(assignment);
+  if (!bucket) return undefined;
+  const edgeAssignment = bucket.edgeAssignment && keep(bucket.edgeAssignment.connectionId) ? bucket.edgeAssignment : undefined;
+  const slots = bucket.slotAssignments;
+  const slotAssignments = slots?.filter(slot => keep(slot.connectionId));
+  if (!edgeAssignment && !slotAssignments?.length) return undefined;
+  if (edgeAssignment === bucket.edgeAssignment && slotAssignments?.length === slots?.length) return bucket;
+  return { ...(edgeAssignment && { edgeAssignment }), ...(slotAssignments?.length && { slotAssignments }) };
+}

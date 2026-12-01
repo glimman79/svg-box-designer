@@ -2,15 +2,17 @@ import { useLayoutEffect, useRef } from 'react';
 import type { BoxChronologyEntry, OperationChronology, SketchDefinition } from './constructionOperations';
 import { neutralSketchColor } from './sketchPresentation';
 import type { SupportedWorkspace } from './drawingTypes';
+import { isGroupTool } from './connectionGroups';
 import type { BoxSources, BoxStateSource } from './projectState';
 
-export function SharedHistoryRegion({ workspace, definitions, chronology, editingSketchId, onOpenSketch, onOpenBox, selectedBoxEntry, sources, imported, inspectedEntryId }: {
+export function SharedHistoryRegion({ workspace, definitions, chronology, editingSketchId, onOpenSketch, onOpenBox, onHoverBox, selectedBoxEntry, sources, imported, inspectedEntryId }: {
   workspace: SupportedWorkspace;
   definitions: readonly SketchDefinition[];
   chronology: OperationChronology;
   editingSketchId: string | null;
   onOpenSketch: (operationId: string) => void;
   onOpenBox: (entry: BoxChronologyEntry) => void;
+  onHoverBox?: (id: string | null) => void;
   selectedBoxEntry?: string;
   sources?: BoxSources;
   imported: BoxStateSource;
@@ -48,7 +50,9 @@ export function SharedHistoryRegion({ workspace, definitions, chronology, editin
             disabled={editingSketchId !== null} aria-pressed={workspace === 'construction' && entry.id === selectedBoxEntry}
             aria-label={!definition && entry.kind === 'PM' ? 'Panel Manager, opens Panel Manager panel' : undefined}
             title={diagnostic ? `${diagnostic.code}: ${diagnostic.message}` : name}
-            onClick={() => onOpenBox(entry)}>{diagnostic && <span className="history-diagnostic-marker" aria-label="Blocked output">!</span>}{name}</button>;
+            onPointerEnter={isGroupTool(entry.kind) && workspace === 'construction' ? () => onHoverBox?.(entry.id) : undefined}
+            onPointerLeave={isGroupTool(entry.kind) ? () => onHoverBox?.(null) : undefined}
+            onClick={() => { onHoverBox?.(null); onOpenBox(entry); }}>{diagnostic && <span className="history-diagnostic-marker" aria-label="Blocked output">!</span>}{name}</button>;
         }
         if (!definition) return null;
         const { operation, sketch } = definition;

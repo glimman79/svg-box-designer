@@ -132,11 +132,21 @@ test('legacy accepted incomplete S blocks Panel Manager regeneration and preserv
 });
 
 test('production TB/W/S completion, workflow creation and restoration retain authoring/order with matching geometry on OK',()=>{
-  const {projectOwner:owner,context:c}=harness(); const before=owner.getSnapshot(), generated=before.box.generatedGeometrySnapshot;
-  c.startGroup('TB'); c.finishGroup('TB'); assert.equal(owner.getSnapshot().box.activeTBGroup.isActive,false);
-  c.startGroup('S'); c.finishGroup('S'); assert.equal(owner.getSnapshot().box.activeSGroup.isActive,false);
-  c.startGroup('W'); c.finishGroup('W'); assert.equal(owner.getSnapshot().box.activeWallGroup.isActive,false);
-  assert.equal(owner.getSnapshot().box.completedWallGroups.at(-1).groupId,'w-current');
+  const initial=api.makePopulatedProjectState();
+  const {svgModel,panelManager}=initial.box;
+  initial.box={...api.createInitialBoxState(),svgModel,panelManager};
+  const {projectOwner:owner,context:c}=harness(initial); const before=owner.getSnapshot(), generated=before.box.generatedGeometrySnapshot;
+  for (const [tool, a, b] of [['TB','panel-a-edge-0','panel-b-edge-2'],
+    ['S','panel-a-edge-1','panel-b-edge-3'], ['W','panel-c-edge-0','panel-d-edge-0']]) {
+    c.startGroup(tool);
+    const field=api.constructionGroupField[tool];
+    const group=owner.getBoxScope().box[field];
+    c.assignSelectedLabelToEdge(a); c.assignSelectedLabelToEdge(b);
+    c.finishGroup(tool); assert.equal(c.errorMessage,'');
+    assert.deepEqual(owner.getSnapshot().box[field],{...group,isActive:false});
+    assert.equal(owner.getSnapshot().chronology.at(-1).groupId,group.groupId);
+  }
+  assert.equal(owner.getSnapshot().box.completedWallGroups.at(-1),owner.getSnapshot().box.activeWallGroup);
   const accepted=owner.getSnapshot();
   assert.notEqual(accepted.box.generatedGeometrySnapshot,generated);
   assert.deepEqual(accepted.box.appliedGeometryInputs,api.appliedGeometryInputs(accepted.box));

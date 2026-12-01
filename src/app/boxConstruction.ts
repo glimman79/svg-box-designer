@@ -1,14 +1,16 @@
 import type { EdgeAssignmentBucket, EdgeRole, SlotRole } from '../svgUtils';
-import { getBucketEdgeAssignment, getBucketSlotAssignments, toEdgeAssignmentBucket } from './assignmentBuckets';
+import { assignedConnectionIds, filterAssignmentMembers, getBucketEdgeAssignment, getBucketSlotAssignments, toEdgeAssignmentBucket } from './assignmentBuckets';
 import { isSourceApproved, sameSketchRequired } from './boxSources';
 import { collectSourceEdgeAuthoringClaims, deriveCanvasEdgeRelationshipState, sourceEdgeRelationshipKey } from './canvasEdgeRelationships';
 import { getNextConnectionLabel, parseConnectionLabel } from './connectionLabels';
 import { propertiesChanged, type ConnectionPropertiesByPrefix } from './connectionTypes';
 import type { BoxStateSource } from './projectState';
 import { applyFingerWidthUpdate } from './tabSizeControl';
-import { applyActiveSGroupSlotPropertyUpdates, applySlotPropertyUpdates, getDefaultSlotRole, maybeAutoCreateNextSInGroup } from './sWorkflow';
-import { appendAutoCreatedTBToTBGroup, createTBConnectionDefinition, getSharedTBEdgeProperties } from './tbWorkflow';
+import { applySlotPropertyUpdates, getDefaultSlotRole, maybeAutoCreateNextSInGroup } from './sWorkflow';
+import { appendAutoCreatedTBToTBGroup, createTBConnectionDefinition } from './tbWorkflow';
 import { getWallAssignments, validateWallConnection } from './wallAuthoring';
+import { connectionGroups, constructionGroupField, isGroupTool, type GroupTool } from './connectionGroups';
+import { fixedMembershipMessage } from './constructionSession';
 import { assignWallEdge, authorWallEdge } from './wallWorkflow';
 
 export const defaultConnectionProperties: ConnectionPropertiesByPrefix = {
@@ -41,6 +43,29 @@ export const defaultConnectionProperties: ConnectionPropertiesByPrefix = {
   },
 };
 
+function requireMutableMember(box: BoxStateSource, id: string) {
+  const tool = box.connections[id]?.prefix;
+  if (tool && isGroupTool(tool) && connectionGroups(box, tool)
+    .some(group => !group.isActive && group.connectionIds.includes(id))) throw new Error(fixedMembershipMessage);
+}
+
+export function addConstructionMember(box: BoxStateSource, tool: GroupTool): BoxStateSource {
+  const field = constructionGroupField[tool];
+  const group = box[field];
+  const last = group && box.connections[group.connectionIds.at(-1)!];
+  if (!group?.isActive || !last || last.prefix !== tool) throw new Error(fixedMembershipMessage);
+  const assigned = Object.values(box.edgeAssignments).some(bucket => assignedConnectionIds(bucket).includes(last.id));
+  if (!assigned && !last.hasAuthoredParameters && !last.explicitlyAdded) {
+    return { ...box, displayConnectionId: last.id, assignmentTargetConnectionId: last.id, selectedEdgeId: null,
+      connections: { ...box.connections, [last.id]: { ...last, explicitlyAdded: true } } };
+  }
+  const id = getNextConnectionLabel(tool, Object.keys(box.connections));
+  const connection = { id, prefix: last.prefix, properties: { ...last.properties }, explicitlyAdded: true } as typeof last;
+  return { ...box, [field]: { ...group, connectionIds: [...group.connectionIds, id] },
+    connections: { ...box.connections, [id]: connection },
+    displayConnectionId: id, assignmentTargetConnectionId: id, selectedEdgeId: null };
+}
+
 function requireSourceEdge(box: BoxStateSource, edgeId: string) {
   if (!box.svgModel.edges.some(edge => edge.id === edgeId)) throw new Error('Select a current source edge.');
 }
@@ -68,6 +93,7 @@ export function assignConstructionEdge(box: BoxStateSource, edgeId: string, id: 
   const { edgeAssignments, connections, activeWallGroup, activeSGroup } = box;
   const connection = connections[id];
   if (!connection || id !== box.assignmentTargetConnectionId) throw new Error('Select a valid connection before clicking an edge.');
+  requireMutableMember(box, id);
   const bucket = toEdgeAssignmentBucket(edgeAssignments[edgeId]) ?? {};
   const context = { displayConnectionId: id, selectedEdgeId: edgeId };
 
@@ -109,7 +135,7 @@ export function assignConstructionEdge(box: BoxStateSource, edgeId: string, id: 
       ? getNextConnectionLabel('TB', Object.keys(connections)) : following;
     return { ...next, assignmentTargetConnectionId: nextId,
       connections: connections[nextId] ? connections : { ...connections,
-        [nextId]: createTBConnectionDefinition(nextId, getSharedTBEdgeProperties(connections, defaultConnectionProperties.TB)) },
+        [nextId]: createTBConnectionDefinition(nextId, connection.properties) },
       activeTBGroup: appendAutoCreatedTBToTBGroup(box.activeTBGroup, id, nextId) };
   }
 
@@ -135,6 +161,7 @@ export function changeConstructionRole(box: BoxStateSource, edgeId: string, id: 
   const bucket = toEdgeAssignmentBucket(box.edgeAssignments[edgeId]);
   const connection = box.connections[id];
   if (!bucket || !connection || id !== box.displayConnectionId) throw new Error('Select a current assigned connection.');
+  requireMutableMember(box, id);
   if (role !== 'A' && role !== 'B') throw new Error('Select role A or B.');
   let next: EdgeAssignmentBucket;
   if (connection.prefix === 'S') {
@@ -166,15 +193,11 @@ export function removeConstructionAssignment(box: BoxStateSource, edgeId: string
   const slots = getBucketSlotAssignments(bucket);
   if (!bucket || (!bucket.edgeAssignment?.connectionId && slots.length === 0)) return box;
   if (id && bucket.edgeAssignment?.connectionId !== id && !slots.some(slot => slot.connectionId === id)) return box;
+  for (const member of id ? [id] : assignedConnectionIds(bucket)) requireMutableMember(box, member);
   const edgeAssignments = { ...box.edgeAssignments };
-  delete edgeAssignments[edgeId];
-  if (id) {
-    const edgeAssignment = bucket.edgeAssignment?.connectionId !== id ? bucket.edgeAssignment : undefined;
-    const slotAssignments = slots.some(slot => slot.connectionId === id) ? slots.filter(slot => slot.connectionId !== id) : slots;
-    if (edgeAssignment || slotAssignments.length) edgeAssignments[edgeId] = {
-      ...(edgeAssignment && { edgeAssignment }), ...(slotAssignments.length && { slotAssignments }),
-    };
-  }
+  const remaining = id && filterAssignmentMembers(bucket, member => member !== id);
+  if (remaining) edgeAssignments[edgeId] = remaining;
+  else delete edgeAssignments[edgeId];
   return { ...box, edgeAssignments };
 }
 
@@ -197,14 +220,16 @@ export function editConstructionProperties(box: BoxStateSource, id: string | nul
   }
 
   let connections = box.connections;
-  if ((edit.prefix === 'TB' || edit.prefix === 'W') && (selected.prefix === 'TB' || selected.prefix === 'W')) {
-    connections = applyFingerWidthUpdate(connections, selected.id, edit.updates);
-  } else if (edit.prefix === 'S' && selected.prefix === 'S') {
-    if (box.activeSGroup?.isActive && box.activeSGroup.connectionIds.includes(selected.id)) {
-      connections = applyActiveSGroupSlotPropertyUpdates(connections, box.activeSGroup, edit.updates);
-    } else {
-      const next = applySlotPropertyUpdates(selected, edit.updates);
-      if (next !== selected) connections = { ...connections, [selected.id]: next };
+  if (isGroupTool(selected.prefix)) {
+    const group = connectionGroups(box, selected.prefix).find(group => group.connectionIds.includes(selected.id));
+    for (const member of group?.connectionIds ?? [selected.id]) {
+      const connection = connections[member];
+      if ((edit.prefix === 'TB' || edit.prefix === 'W') && connection?.prefix === edit.prefix) {
+        connections = applyFingerWidthUpdate(connections, member, edit.updates);
+      } else if (edit.prefix === 'S' && connection?.prefix === 'S') {
+        const updated = applySlotPropertyUpdates(connection, edit.updates);
+        if (updated !== connection) connections = { ...connections, [member]: updated };
+      }
     }
   } else if (edit.prefix === 'C' && selected.prefix === 'C') {
     const properties = { ...selected.properties, ...edit.updates };
@@ -218,7 +243,8 @@ export function editConstructionProperties(box: BoxStateSource, id: string | nul
       [selected.id]: { ...selected, properties: { ...selected.properties, ...edit.updates } } };
   }
   if (connections === box.connections) return box;
-  if (selected.prefix === 'TB' || selected.prefix === 'W' || selected.prefix === 'S') {
+  if (isGroupTool(selected.prefix) && !connectionGroups(box, selected.prefix)
+    .some(group => !group.isActive && group.connectionIds.includes(selected.id))) {
     connections = { ...connections, [selected.id]: { ...connections[selected.id], hasAuthoredParameters: true } };
   }
   return { ...box, connections };

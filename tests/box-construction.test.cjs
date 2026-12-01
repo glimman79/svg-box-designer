@@ -56,10 +56,9 @@ for (const tool of ['TB','W','S']) {
     c.assignSelectedLabelToEdge(edge('b',0));
     assert.deepEqual(live()[field].connectionIds,[first,next]);
     assert.equal(live().assignmentTargetConnectionId,next);
-    const continuation=live().connections[next];
     edit(c,first,tool, tool==='S'? {slotOffsetMm:-2} : {fingerWidthMm:17});
     if(tool==='S') assert.equal(live().connections[next].properties.slotOffsetMm,-2);
-    else assert.equal(live().connections[next],continuation);
+    else assert.equal(live().connections[next].properties.fingerWidthMm,17);
     assert.deepEqual(Object.values(live().edgeAssignments).map(bucket=>tool==='S'
       ? bucket.slotAssignments[0].slotRole : bucket.edgeAssignment.edgeRole),['A','B']);
     assert.equal(owner.getSnapshot(),initial);
@@ -208,9 +207,13 @@ test('an existing assignment is inspectable; a different target cannot take its 
   const {context:c,projectOwner:owner} = harness(initial);
   c.updateProjectSettings({kerfMm:.7}); c.undoLastEdit();
   const undo=c.undoStack,redo=c.redoStack;
-  c.handleToolClick('TB');
+  c.selectConnection('TB1');
   c.assignSelectedLabelToEdge(id);
   assert.equal(c.errorMessage,'');
+  assert.equal(owner.getBoxScope().box.selectedEdgeId,id);
+  c.handleToolClick('TB');
+  c.assignSelectedLabelToEdge(id);
+  assert.match(c.errorMessage,/replacement assignment/);
   const assigned = owner.getSnapshot().box.edgeAssignments;
   c.closeBoxTool();
   c.selectConnection('S2');
@@ -334,7 +337,7 @@ test('nested owner batch, changed owner during preparation, subscriber reentry a
 });
 
 for (const tool of ['TB','W','S']) {
-  test(`${tool} cancel at each assignment count, multi-member Finish and standalone Add`, () => {
+  test(`${tool} cancel at each assignment count, multi-member Finish and single-pair Add group`, () => {
     const {context:c,projectOwner:owner}=newTBHarness();
     c.updateProjectSettings({kerfMm:.8}); c.undoLastEdit();
     const accepted=owner.getSnapshot(), tape=owner.getHistory(), field=api.constructionGroupField[tool];
@@ -357,21 +360,23 @@ for (const tool of ['TB','W','S']) {
     assert.deepEqual(group.box[field].connectionIds,[tool+'1',tool+'2']);
     assert.equal(group.chronology.filter(e=>e.kind===tool).length,1);
     c.createLabel(tool); const id=owner.getBoxScope().box.displayConnectionId;
-    assert.equal(owner.getPublication().constructionDraft.connectionId,id);
+    const secondGroupId=owner.getPublication().constructionDraft.groupId;
+    assert.ok(secondGroupId);
+    assert.notEqual(secondGroupId,group.box[field].groupId);
     const added=owner.getBoxScope().box;
     assert.equal(added.assignmentTargetConnectionId,id);
-    assert.deepEqual(added[field],group.box[field]);
-    if (tool==='TB') assert.deepEqual(added.connections[id].properties,group.box.connections.TB1.properties);
+    assert.deepEqual(added[field].connectionIds,[id]);
+    assert.deepEqual(added.connections[id].properties,api.defaultConnectionProperties[tool]);
     assert.equal(owner.getSnapshot(),group);
     c.finishGroup(tool); assert.ok(c.errorMessage);
     c.assignSelectedLabelToEdge(edge('a',1)); c.assignSelectedLabelToEdge(edge('b',1));
     c.finishGroup(tool); assert.equal(c.errorMessage,'');
-    const standalone=owner.getSnapshot();
-    assert.equal(standalone.chronology.at(-1).connectionId,id);
-    assert.equal(standalone.box[field],group.box[field]);
-    assert.deepEqual(standalone.chronology.slice(0,-1),group.chronology);
+    const single=owner.getSnapshot();
+    assert.equal(single.chronology.at(-1).groupId,secondGroupId);
+    assert.deepEqual(single.box[field].connectionIds,[id]);
+    assert.deepEqual(single.chronology.slice(0,-1),group.chronology);
     c.undoLastEdit(); assert.equal(owner.getSnapshot(),group);
-    c.redoLastEdit(); assert.equal(owner.getSnapshot(),standalone);
+    c.redoLastEdit(); assert.equal(owner.getSnapshot(),single);
   });
 }
 
@@ -529,7 +534,7 @@ test('TB cancelled inspector callbacks cannot leave dangling draft targets', () 
   assert.equal(owner.getSnapshot().box.assignmentTargetConnectionId,null);
 });
 
-test('standalone Add inside an authored Wall group keeps both targets provisional until the shared OK', () => {
+test('explicit Add uses the awaiting Wall pair and commits one group', () => {
   const {context:c,projectOwner:owner}=newTBHarness();
   const before=owner.getSnapshot(), tape=owner.getHistory();
   for (const commit of [false,true]) {
@@ -537,16 +542,17 @@ test('standalone Add inside an authored Wall group keeps both targets provisiona
     c.assignSelectedLabelToEdge(edge('a',0)); c.assignSelectedLabelToEdge(edge('b',0));
     const groupId=owner.getBoxScope().box.activeWallGroup.groupId;
     c.createLabel('W');
-    assert.equal(owner.getBoxScope().box.displayConnectionId,'W3');
-    c.finishGroup('W'); assert.match(c.errorMessage,/W3 is incomplete/);
+    assert.equal(owner.getBoxScope().box.displayConnectionId,'W2');
+    c.finishGroup('W'); assert.match(c.errorMessage,/W2 is incomplete/);
     c.assignSelectedLabelToEdge(edge('c',0)); c.assignSelectedLabelToEdge(edge('d',0));
     c.applyPanelPaths(); assert.equal(c.errorMessage,'');
     assert.equal(owner.getSnapshot(),before); assert.equal(owner.getHistory(),tape);
     if (!commit) { c.closeBoxTool(); continue; }
     c.finishGroup('W'); assert.equal(c.errorMessage,'');
     const finished=owner.getSnapshot();
-    assert.deepEqual(finished.box.activeWallGroup.connectionIds,['W1']);
-    assert.deepEqual(finished.chronology.filter(e=>e.kind==='W').map(e=>e.groupId ?? e.connectionId),[groupId,'W3']);
+    assert.deepEqual(finished.box.activeWallGroup.connectionIds,['W1','W2']);
+    assert.equal(finished.box.connections.W2.explicitlyAdded,undefined);
+    assert.deepEqual(finished.chronology.filter(e=>e.kind==='W').map(e=>e.groupId),[groupId]);
     assert.equal(api.needsBoxGeometryApply(finished.box),false);
     c.undoLastEdit(); assert.equal(owner.getSnapshot(),before);
     c.redoLastEdit(); assert.equal(owner.getSnapshot(),finished);
@@ -623,4 +629,188 @@ test('reverting a previewed Wall edit closes on OK without replacing accepted ge
   assert.equal(owner.getPublication().constructionDraft,null);
   assert.equal(owner.getSnapshot(),accepted);
   assert.equal(owner.getHistory(),tape);
+});
+
+
+const openAccepted = (owner, c, entry) => {
+  const target = api.historyConstructionTarget(entry);
+  const result = c.boxTransactions.beginConstructionDraft(target.tool, box => ({ ...box,
+    displayConnectionId: api.constructionMembers(box, target)[0], assignmentTargetConnectionId: null,
+  }), target);
+  assert.equal(result.outcome, 'accepted', result.error?.message);
+  c.setActiveTool(target.tool);
+};
+
+for (const tool of ['TB', 'W', 'S']) {
+  test(`${tool} groups inherit and edit shared settings independently, with fixed accepted membership`, () => {
+    const { context: c, projectOwner: owner } = newTBHarness();
+    const settings = width => tool === 'S' ? { slotLengthMm: width, slotOffsetMm: -2 } : { fingerWidthMm: width };
+    const field = api.constructionGroupField[tool];
+    const initials = settings(10), newSettings = settings(15), editSettings = settings(12);
+    const matches = (id, properties) => {
+      for (const [key, value] of Object.entries(properties)) assert.equal(owner.getBoxScope().box.connections[id].properties[key], value);
+    };
+    c.startGroup(tool);
+    edit(c, tool + '1', tool, initials);
+    for (const [panel, index] of [['a', 0], ['b', 0], ['c', 0], ['d', 0], ['a', 2], ['b', 2]]) {
+      c.assignSelectedLabelToEdge(edge(panel, index));
+      assert.equal(c.errorMessage, '');
+    }
+    const groupIds = [tool + '1', tool + '2', tool + '3'];
+    groupIds.forEach(id => matches(id, initials));
+    c.finishGroup(tool); assert.equal(c.errorMessage, '');
+    const first = owner.getSnapshot().chronology.at(-1);
+    assert.deepEqual(owner.getSnapshot().box[field].connectionIds, groupIds);
+
+    c.startGroup(tool);
+    matches(tool + '4', api.defaultConnectionProperties[tool]);
+    edit(c, tool + '4', tool, newSettings);
+    c.assignSelectedLabelToEdge(edge('c', 2)); c.assignSelectedLabelToEdge(edge('d', 2));
+    matches(tool + '5', newSettings);
+    c.finishGroup(tool); assert.equal(c.errorMessage, '');
+    const accepted = owner.getSnapshot(), tape = owner.getHistory();
+    openAccepted(owner, c, first);
+    const before = owner.getBoxScope().box;
+    const direct = (label, prepare) => {
+      const result = c.boxTransactions.transact(label, prepare);
+      assert.equal(result.outcome, 'rejected');
+      assert.match(result.error?.message, /membership is fixed|shared parameters/);
+      assert.equal(owner.getBoxScope().box, before);
+      assert.equal(owner.getSnapshot(), accepted);
+      assert.equal(owner.getHistory(), tape);
+    };
+    direct('detach', box => api.removeConstructionAssignment(box, edge('a', 0), groupIds[0]));
+    direct('assign', box => api.assignConstructionEdge({ ...box, assignmentTargetConnectionId: groupIds[0] }, edge('a', 1), groupIds[0]));
+    direct('change role', box => api.changeConstructionRole(box, edge('a', 0), groupIds[0], 'B'));
+    direct('edit one member', box => ({ ...box, connections: { ...box.connections,
+      [groupIds[0]]: { ...box.connections[groupIds[0]], properties: { ...box.connections[groupIds[0]].properties, ...editSettings } },
+    } }));
+    const deleteMember = c.boxTransactions.transact('Delete member', box => ({ ...box, connections: Object.fromEntries(
+      Object.entries(box.connections).filter(([id]) => id !== groupIds[0])) }));
+    assert.equal(deleteMember.outcome, 'rejected');
+    assert.match(deleteMember.error.message, /membership is fixed/);
+    c.createLabel(tool);
+    assert.equal(owner.getBoxScope().box, before);
+    c.selectConnectionForDisplayAndAssignment(groupIds[1]);
+    edit(c, groupIds[1], tool, editSettings);
+    groupIds.forEach(id => matches(id, editSettings));
+    matches(tool + '4', newSettings);
+    c.finishGroup(tool); assert.equal(c.errorMessage, '');
+    assert.deepEqual(owner.getSnapshot().chronology, accepted.chronology);
+    assert.notEqual(owner.getSnapshot().box.generatedGeometrySnapshot, accepted.box.generatedGeometrySnapshot);
+    openAccepted(owner, c, first);
+    edit(c, groupIds[0], tool, tool === 'S' ? { isSlotLengthManual: false } : { isFingerWidthManual: false });
+    const automatic = owner.getBoxScope().box;
+    const autoTab = id => api.getConnectionViewModel(automatic.svgModel, automatic.edgeAssignments,
+      automatic.connections[id], automatic.panelManager, id => id).displayTabMm;
+    assert.notEqual(autoTab(groupIds[0]), autoTab(groupIds[1]));
+    matches(tool + '4', newSettings);
+    c.finishGroup(tool); assert.equal(c.errorMessage, '');
+
+  });
+}
+
+test('delete by lifetime discards pending group edits and preserves other claims on a shared edge', () => {
+  const initial = api.makePopulatedProjectState();
+  const box = initial.box;
+  // S1 references an edge whose boundary is replaced by W1.
+  delete box.edgeAssignments[edge('b', 3)];
+  const sharedEdge = edge('c', 0);
+  box.edgeAssignments[sharedEdge].slotAssignments = [{ connectionId: 'S1', slotRole: 'B' }];
+  const { context: c, projectOwner: owner } = harness(initial);
+  c.applyPanelPaths(); assert.equal(c.errorMessage, '');
+  const accepted = owner.getSnapshot(), tape = owner.getHistory();
+  const target = accepted.chronology.find(entry => entry.kind === 'W');
+  openAccepted(owner, c, target);
+  edit(c, 'W1', 'W', { fingerWidthMm: 12 });
+  const pending = owner.getPublication().constructionDraft;
+  const failed = c.boxTransactions.deleteConstructionOperation(target.id, () => { throw new Error('test dependency failure'); });
+  assert.equal(failed.outcome, 'rejected');
+  assert.match(failed.error.message, /Repair the source or remaining operations.*test dependency failure/);
+  assert.equal(owner.getSnapshot(), accepted);
+  assert.equal(owner.getHistory(), tape);
+  assert.equal(owner.getPublication().constructionDraft, pending);
+
+  const result = c.boxTransactions.deleteConstructionOperation(target.id, c.prepareAppliedGeometry);
+  assert.equal(result.outcome, 'accepted', result.error?.message);
+  const after = owner.getSnapshot();
+  assert.equal(after.box.connections.W1, undefined);
+  assert.equal(after.box.activeWallGroup, null);
+  assert.deepEqual(after.chronology, accepted.chronology.filter(entry => entry !== target));
+  assert.deepEqual(after.box.edgeAssignments[edge('c', 0)], { slotAssignments: [{ connectionId: 'S1', slotRole: 'B' }] });
+  assert.equal(after.box.connections.S1, accepted.box.connections.S1);
+  assert.equal(after.boxSources, accepted.boxSources);
+  assert.equal(api.needsBoxGeometryApply(after.box), false);
+  assert.equal(owner.getPublication().constructionDraft, null);
+  assert.equal(owner.getHistory().undo.length, tape.undo.length + 1);
+  c.undoLastEdit(); assert.equal(owner.getSnapshot(), accepted);
+  c.redoLastEdit(); assert.equal(owner.getSnapshot(), after);
+});
+
+test('legacy standalone and mixed group keep their IDs and untouched stored settings', () => {
+  const seed = newTBHarness();
+  const { context: c, projectOwner: owner } = seed;
+  c.startGroup('TB');
+  for (const panel of ['a','b','c','d']) c.assignSelectedLabelToEdge(edge(panel, 0));
+  c.finishGroup('TB'); assert.equal(c.errorMessage, '');
+  c.startGroup('W');
+  c.assignSelectedLabelToEdge(edge('a', 2)); c.assignSelectedLabelToEdge(edge('b', 2));
+  c.finishGroup('W'); assert.equal(c.errorMessage, '');
+  const legacy = structuredClone(owner.getSnapshot());
+  const group = legacy.chronology.find(entry => entry.kind === 'TB');
+  const standalone = legacy.chronology.find(entry => entry.kind === 'W');
+  delete standalone.groupId;
+  standalone.connectionId = 'W1';
+  legacy.box.activeWallGroup = null;
+  legacy.box.completedWallGroups = [];
+  legacy.box.connections.TB1.properties = { fingerWidthMm: 10, isFingerWidthManual: true };
+  legacy.box.connections.TB2.properties = { fingerWidthMm: 15, isFingerWidthManual: true };
+  const migrated = harness(legacy);
+  const snapshot = migrated.projectOwner.getSnapshot();
+  openAccepted(migrated.projectOwner, migrated.context, group);
+  migrated.context.finishGroup('TB'); // Recompute the fixture's output using both stored values.
+  assert.equal(migrated.context.errorMessage, '');
+  const updated = migrated.projectOwner.getSnapshot();
+  assert.deepEqual(updated.chronology, snapshot.chronology);
+  assert.equal(updated.box.connections.TB1.properties.fingerWidthMm, 10);
+  assert.equal(updated.box.connections.TB2.properties.fingerWidthMm, 15);
+  openAccepted(migrated.projectOwner, migrated.context, group);
+  edit(migrated.context, 'TB1', 'TB', { isFingerWidthManual: false });
+  migrated.context.finishGroup('TB');
+  assert.equal(migrated.context.errorMessage, '');
+  const automatic = migrated.projectOwner.getSnapshot();
+  assert.equal(automatic.box.connections.TB1.properties.fingerWidthMm, 10);
+  assert.equal(automatic.box.connections.TB2.properties.fingerWidthMm, 15);
+  const tabs = ['TB1', 'TB2'].map(id => api.getConnectionViewModel(automatic.box.svgModel,
+    automatic.box.edgeAssignments, automatic.box.connections[id], automatic.box.panelManager, id => id).displayTabMm);
+  assert.notEqual(tabs[0], tabs[1]);
+  openAccepted(migrated.projectOwner, migrated.context, standalone);
+  migrated.context.finishGroup('W');
+  assert.equal(migrated.context.errorMessage, '');
+  assert.deepEqual(migrated.projectOwner.getSnapshot().chronology, snapshot.chronology);
+});
+
+
+test('deleting one Slot group keeps the other slot assignments on a shared B edge', () => {
+  const { context: c, projectOwner: owner } = newTBHarness();
+  const b = edge('b', 0);
+  for (const [id, panel, offset] of [['S1','a',5], ['S2','c',15]]) {
+    c.startGroup('S');
+    edit(c,id,'S',{slotOffsetMm:offset});
+    c.assignSelectedLabelToEdge(edge(panel,0)); c.assignSelectedLabelToEdge(b);
+    c.finishGroup('S'); assert.equal(c.errorMessage,'');
+  }
+  const accepted = owner.getSnapshot();
+  const group = accepted.chronology.find(entry => entry.kind === 'S');
+  const [first, second] = accepted.box.edgeAssignments[b].slotAssignments;
+  assert.equal(first.connectionId,'S1'); assert.equal(second.connectionId,'S2');
+  const result = c.boxTransactions.deleteConstructionOperation(group.id,c.prepareAppliedGeometry);
+  assert.equal(result.outcome,'accepted',result.error?.message);
+  const remaining = owner.getSnapshot();
+  assert.equal(remaining.box.edgeAssignments[b].slotAssignments[0],second);
+  assert.equal(remaining.box.edgeAssignments[b].slotAssignments.length,1);
+  assert.ok(remaining.box.generatedGeometrySnapshot.generatedGeometry.some(item => item.operationId === 'operation:S:S2'));
+  assert.ok(!remaining.box.generatedGeometrySnapshot.generatedGeometry.some(item => item.operationId === 'operation:S:S1'));
+  c.undoLastEdit(); assert.equal(owner.getSnapshot(),accepted);
+  c.redoLastEdit(); assert.equal(owner.getSnapshot(),remaining);
 });

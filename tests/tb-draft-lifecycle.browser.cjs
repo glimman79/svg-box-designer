@@ -232,26 +232,28 @@ const assert=require('node:assert/strict');
       assert.equal(await property.evaluate(el=>el===document.activeElement),false);
       await groups.first().click();
       assert.equal(await property.inputValue(),prefix==='S'?'2':'15');
-      const assignment = overlay.locator('button').filter({hasText:/^Remove$/}).last();
-      await assignment.click();
-      await action('OK'); assert.ok(await notice.isVisible());
-      await edge(4);
+      assert.equal(await overlay.getByRole('button',{name:'Remove',exact:true}).count(),0);
+      assert.equal(await overlay.getByRole('button',{name:'Add pair',exact:true}).count(),0);
       await action('Apply'); assert.equal(await notice.count(),0);
       const validPreview=await contours(), output=(await state()).liveOutput;
-      await assignment.click();
+      const tab = prefix === 'S' ? page.locator('#compact-slot-tab-size') : property;
+      await tab.fill('0');
       const invalid=await state();
       await action('OK'); assert.ok(await notice.isVisible());
       assert.deepEqual(await contours(),validPreview);
       assert.deepEqual(await state(),invalid);
       assert.equal(invalid.liveOutput,output);
       assert.deepEqual(invalid.accepted,older);
+      if (prefix === 'S') await page.getByLabel('Automatic Tab',{exact:true}).check();
+      else await property.fill('15');
+      await property.blur();
     }
     for (const dismiss of [()=>action('Cancel'),()=>page.keyboard.press('Escape')]) {
       await editAccepted(); assert.notEqual((await state()).liveOutput,older.output);
       await dismiss(); assert.deepEqual((await state()).accepted,older);
       assert.equal(await exportAccepted(),acceptedSvg);
     }
-    await editAccepted(); await edge(4);
+    await editAccepted();
     const editOutput=await contours();
     await action('OK');
     const edited=(await state()).accepted;

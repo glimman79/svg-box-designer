@@ -39,7 +39,7 @@ export const startTBGroupWorkflow = (
     ...connections,
     [connectionId]: createTBConnectionDefinition(
       connectionId,
-      getSharedTBEdgeProperties(connections, defaultProperties),
+      defaultProperties,
     ),
   };
   const activeTBGroup: ActiveTBGroup = {

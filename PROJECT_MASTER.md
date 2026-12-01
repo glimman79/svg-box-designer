@@ -1,12 +1,12 @@
 # SVG Box Designer — Project Master
 
-## Current checkpoint — accepted through #657
+## Current checkpoint — accepted through #658
 
-GitHub `main` at `bcdf200bd12c4277819548fa0e2202d5c4dc0180` is the accepted baseline. Supported Drawing coordinate changes preserve closed Line panel and edge identities and can regenerate compatible applied BOX operations. Failed operations retain definitions and diagnostics, and invalid output is blocked from export. Mixed TB/W/S composition supports compatible contributions on the same panel. Each working source owns its construction and manufacturing output.
+GitHub `main` at `89f5e46326301d055936346ba42fda764cc26dee` is the accepted baseline. Supported Drawing coordinate changes preserve closed Line panel and edge identities and can regenerate compatible applied BOX operations. Failed operations retain definitions and diagnostics, and invalid output is blocked from export. Mixed TB/W/S composition supports compatible contributions on the same panel. Each working source owns its construction and manufacturing output.
 
-TB, W and S use a shared owner draft for groups, standalone connections and History edits. Apply previews. OK accepts the session. Cancel and Escape preserve accepted output and both stacks. The approved next change makes OK evaluate and accept matching geometry even without a prior Apply. This PR is pending user browser acceptance. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
+TB, W and S use a shared source-bound draft. Apply previews. OK evaluates and accepts the latest definitions and matching output. Cancel and Escape preserve accepted output and both stacks. The user accepted #658 after all six browser checks passed on 2026-12-01. [PR #658](https://github.com/glimman79/svg-box-designer/pull/658)
 
-Group highlighting, automatic diagnostics after Finish Sketch, incomplete-contour PM warnings and native Save/Open remain open. Broader Stage E, curved manufacturing transfer and multi-source export remain future work. [Roadmap](ROADMAP.md#current-box-and-drawing-work)
+The approved group ownership and History selection change awaits user browser acceptance. A session owns all its completed A/B pairs and shared settings. History hover shows the operation’s attributable output and annotations. Reopening allows shared edits and whole-operation deletion. Automatic diagnostics after Finish Sketch, incomplete-contour PM warnings and native Save/Open remain open. Broader Stage E, curved manufacturing transfer and multi-source export remain future work. [Roadmap](ROADMAP.md#current-box-and-drawing-work)
 
 ## Stage C.2 PR 5 — BOX source selection and operation history
 
