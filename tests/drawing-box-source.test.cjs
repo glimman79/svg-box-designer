@@ -165,14 +165,14 @@ test('source review, native TB/W, isolated authority, rejected cross-Sketch even
   assert.equal(owner.getHistory().undo.length,0);
 });
 
-test('SVG replacement preserves independent Drawing work and invalidates old source callbacks', () => {
+test('SVG import preserves independent Drawing work and invalidates old source callbacks', () => {
   const {projectOwner:owner, context:c} = harness(initial({one:pair('one')}));
   c.acceptDefaultPanelThickness(); c.applyPanelManager();
   const drawing = owner.getBoxScope();
   assert.equal(drawing.working,true);
   const stale = api.createBoxTransactionAdapter(owner,owner.getEpoch());
   const svg = api.makePopulatedProjectState().box.svgModel;
-  const result = stale.replaceSource(owner.beginBoxImport(),svg,api.createPanelManagerStateFromModel(svg));
+  const result = owner.importSvgSketch(owner.beginBoxImport(),svg);
   assert.equal(result.outcome,'accepted');
   assert.equal(owner.getSnapshot().boxSources.sketches[drawing.id],drawing.box);
   assert.equal(stale.transact('old source',b=>({...b})).outcome,'rejected');
@@ -181,7 +181,7 @@ test('SVG replacement preserves independent Drawing work and invalidates old sou
   assert.ok(imported.working);
   owner.selectBoxSource(drawing.id);
   assert.equal(owner.getBoxScope().box,drawing.box);
-  assert.equal(owner.getSnapshot().box,imported.box);
+  assert.equal(owner.getSnapshot().boxSources.sketches[imported.id],imported.box);
   owner.selectBoxSource(imported.id);
   assert.equal(owner.getBoxScope().box,imported.box);
 });
@@ -282,10 +282,10 @@ test('per-connection admission keeps the earliest group row across other sources
   assert.deepEqual(api.createGlobalProjectHistory(admitted).getSnapshot().chronology,admitted.chronology);
 });
 
-test('replacing an imported source and readmitting it never promote untouched group drafts', () => {
+test('adding a Sketch beside a legacy source and readmitting it never promote untouched group drafts', () => {
   const initial = api.makePopulatedProjectState();
   initial.box = {...api.createInitialBoxState(),svgModel:initial.box.svgModel,panelManager:initial.box.panelManager};
-  // Source replacement preserves individually addressable legacy definitions.
+  // Adding a new Sketch preserves individually addressable legacy definitions.
   initial.box.connections.W1 = { id: 'W1', prefix: 'W', properties: { fingerWidthMm: 10, isFingerWidthManual: true } };
   initial.box.edgeAssignments[initial.box.svgModel.edges[0].id] = { edgeAssignment: { connectionId: 'W1', edgeRole: 'A' } };
   initial.box.edgeAssignments[initial.box.svgModel.edges[4].id] = { edgeAssignment: { connectionId: 'W1', edgeRole: 'B' } };
@@ -294,12 +294,10 @@ test('replacing an imported source and readmitting it never promote untouched gr
   const before = owner.getSnapshot();
   const [standalone] = before.chronology.filter(e => e.kind==='W');
   assert.equal(standalone.connectionId, 'W1');
-  const adapter = api.createBoxTransactionAdapter(owner);
-  const result = adapter.replaceSource(owner.beginBoxImport(),
-    {...before.box.svgModel,content:'<svg/>'},api.createInitialBoxState().panelManager);
+  const result = owner.importSvgSketch(owner.beginBoxImport(), before.box.svgModel);
   assert.equal(result.outcome,'accepted');
   const replaced = owner.getSnapshot();
-  assert.equal(replaced.box.connections,before.box.connections);
+  assert.equal(replaced.box,before.box);
   assert.deepEqual(replaced.chronology.filter(e => ['W','TB'].includes(e.kind)),[standalone]);
   assert.deepEqual(api.createGlobalProjectHistory(replaced).getSnapshot().chronology,replaced.chronology);
   owner.traverse('undo'); assert.equal(owner.getSnapshot(),before);

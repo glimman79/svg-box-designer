@@ -11,7 +11,7 @@ const assert=require('node:assert/strict');
   const contours=()=>page.locator('.final-contour-kerf-layer').innerHTML();
   const undo=()=>page.getByRole('button',{name:'Undo (Ctrl+Z)',exact:true});
   const redo=()=>page.getByRole('button',{name:'Redo (Ctrl+Y)',exact:true});
-  const edit=async(selector,value)=>{const input=page.locator(selector);await input.fill(value);await input.press(await input.getAttribute('type')==='text'?'Enter':'Tab');assert.equal(await input.inputValue(),value);};
+  const edit=async(selector,value)=>{const input=page.locator(selector).first();await input.fill(value);await input.press(await input.getAttribute('type')==='text'?'Enter':'Tab');assert.equal(await input.inputValue(),value);};
   const edge=async index=>{
     const p=await page.locator('.edge-hitbox').nth(index).evaluate(e=>{const p=new DOMPoint((+e.getAttribute('x1')+ +e.getAttribute('x2'))/2,(+e.getAttribute('y1')+ +e.getAttribute('y2'))/2).matrixTransform(e.getScreenCTM());return {x:p.x,y:p.y};});
     await page.mouse.click(p.x,p.y);
@@ -31,10 +31,10 @@ const assert=require('node:assert/strict');
         await importSummary.getByRole('button',{name:'OK',exact:true}).click();
       }
       await action('Accept default thickness').click();
-      await edit('#pm-panel-thickness-panel-1','4');
+      await edit('input[id^=pm-panel-thickness-]','4');
       await action('Apply').click();await action('OK').click();
       if (name === 'TB') {
-        const pmEntry = history.getByRole('button',{name:'Panel Manager, opens Panel Manager panel',exact:true});
+        const pmEntry = history.getByRole('button',{name:'Panel Manager (Sketch 1)',exact:true});
         const pmHeading = overlay.getByRole('heading',{name:'Panel Manager',exact:true});
         const acceptedState = async () => ({
           geometry: await contours(),
@@ -51,7 +51,7 @@ const assert=require('node:assert/strict');
         })));
         const accepted = await acceptedState();
         assert.match(accepted.geometry,/<path/);
-        assert.equal(accepted.sourceId,'imported-svg');
+        assert.equal(accepted.sourceId,await history.getByRole('button',{name:'Sketch 1',exact:true}).getAttribute('data-operation-id'));
         assert.equal(accepted.constructionUnlocked,true);
         assert.equal(accepted.canUndo,true);
         assert.equal(accepted.canRedo,false);
@@ -83,13 +83,13 @@ const assert=require('node:assert/strict');
       await action('Apply').click();assert.equal(await page.locator('.notice:not(.inline-notice)').count(),0);
       const output=await contours();assert.match(output,/<path/);
       await action('OK').click();
-      const first = history.getByRole('button',{name:name+' Group 1',exact:true});
+      const first = history.getByRole('button',{name:name+' Group 1 (Sketch 1)',exact:true});
       const firstId = await first.getAttribute('data-operation-id');
       await undo().click(); assert.equal(await first.count(),0);
       await redo().click(); assert.equal(await contours(),output);
       assert.equal(await first.getAttribute('data-operation-id'),firstId);
       await tool(name).click(); await edge(2);
-      const later=history.getByRole('button',{name:name+' Group 2',exact:true});
+      const later=history.getByRole('button',{name:name+' Group 2 (Sketch 1)',exact:true});
       assert.equal(await later.count(),0);
       await first.click(); // Switching History discards the partial second group.
       assert.equal(await overlay.locator('.active-label-card strong').innerText(),name+'1');
@@ -128,9 +128,9 @@ const assert=require('node:assert/strict');
         await tool('S').click(); await edge(2);
         await action('Apply').click();
         assert.match(await page.locator('.notice:not(.inline-notice)').innerText(),/one S-A edge and one S-B edge/);
-        await history.getByRole('button',{name:'Panel Manager, opens Panel Manager panel',exact:true}).click();
-        await edit('#pm-panel-thickness-panel-1','5');
-        await edit('#pm-panel-thickness-panel-1','6'); await undo().click();
+        await history.getByRole('button',{name:'Panel Manager (Sketch 1)',exact:true}).click();
+        await edit('input[id^=pm-panel-thickness-]','5');
+        await edit('input[id^=pm-panel-thickness-]','6'); await undo().click();
         assert.ok(await redo().isEnabled());
         await action('Apply').click();
         assert.equal(await page.locator('.notice:not(.inline-notice)').count(),0);

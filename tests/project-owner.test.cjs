@@ -167,11 +167,11 @@ test('invalid Panel Manager Apply publishes no project change',()=>{
 const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject};};
 const eventFor=promise=>({target:{files:[{text:()=>promise}],value:'chosen.svg'}});
 function importHarness() {
-  const h=harness(); h.context.parseSvgDocument=text=>{if(text==='invalid')throw Error('invalid SVG');return {...api.createInitialBoxState().svgModel,content:text};};
+  const h=harness(); h.context.parseSvgSketchGeometry=text=>{if(text==='invalid')throw Error('invalid SVG');return api.makePopulatedProjectState().box.svgModel;};
   h.context.formatImportDiagnosticMessage=()=>'';
   return h;
 }
-test('actual asynchronous import locks synchronously, rejects a second read and preserves Drawing/connections',async()=>{
+test('actual asynchronous import locks synchronously, rejects a second read and preserves prior source authorities',async()=>{
   const {projectOwner:owner,context:c}=importHarness(); const before=owner.getSnapshot();let count=0;owner.subscribe(()=>count++);
   const pending=deferred();const event=eventFor(pending.promise),job=c.handleImport(event);
   assert.equal(event.target.value,'','input resets before the read settles');
@@ -179,13 +179,15 @@ test('actual asynchronous import locks synchronously, rejects a second read and 
   let secondReads=0;
   await c.handleImport({target:{files:[{text:()=>{secondReads++;return Promise.resolve('second');}}],value:'second.svg'}});
   assert.equal(secondReads,0);
-  api.projectDrawingActions(owner).transact('Drawing edit',doc=>({...doc,sketchOrder:[...doc.sketchOrder]})); const drawing=owner.getSnapshot().drawingDocument;
-  pending.resolve('new SVG');await job; assert.equal(count,2);
-  assert.equal(owner.getSnapshot().box.svgModel.content,'new SVG');assert.equal(owner.getSnapshot().drawingDocument,drawing);
-  assert.deepEqual(owner.getSnapshot().box.connections,before.box.connections);
-  assert.equal(owner.getSnapshot().box.generatedGeometrySnapshot.generatedGeometry.length,0);
+  pending.resolve('new SVG');await job; assert.equal(count,1);
+  const after = owner.getSnapshot(), imported = owner.getBoxScope();
+  assert.equal(after.box,before.box);
+  assert.equal(after.drawingDocument.sketchOrder.length,before.drawingDocument.sketchOrder.length+1);
+  for (const id of before.drawingDocument.sketchOrder) assert.equal(after.drawingDocument.sketches[id],before.drawingDocument.sketches[id]);
+  assert.equal(imported.box.svgModel.panels.length,4);
+  assert.equal(imported.box.generatedGeometrySnapshot.generatedGeometry.length,0);
   const next=c.importLock.acquire();assert.ok(next,'success releases lock');c.importLock.release(next);
-  const stale=deferred(),staleJob=c.handleImport(eventFor(stale.promise));c.updateProjectSettings({kerfMm:0.7});const accepted=owner.getSnapshot();
+  const stale=deferred(),staleJob=c.handleImport(eventFor(stale.promise));c.boxTransactions.transact('Panel review', box=>({...box,panelManager:{...box.panelManager,defaultThicknessMm:4}}));const accepted=owner.getSnapshot();
   stale.resolve('must not replace edit');await staleJob;assert.equal(owner.getSnapshot(),accepted);
 });
 
@@ -202,7 +204,7 @@ test('failed imports and callbacks after external Clear/unmount invalidation can
   assert.equal(lockHarness.setters.length,setterCount,'no late lock state update');
 });
 
-for (const failure of ['read rejection','synchronous read','parse','Panel Manager initialization','diagnostics','publication']) {
+for (const failure of ['read rejection','synchronous read','parse','contour validation','diagnostics','publication']) {
   test(`import ${failure} failure preserves the project and both histories, resets input and unlocks`,async()=>{
     const {projectOwner:owner,context:c,lockHarness}=importHarness();
     c.updateProjectSettings({kerfMm:.31});c.updateProjectSettings({kerfMm:.52});c.undoLastEdit();
@@ -211,14 +213,16 @@ for (const failure of ['read rejection','synchronous read','parse','Panel Manage
     const event=eventFor(Promise.resolve('valid'));
     if(failure==='read rejection')event.target.files[0].text=()=>Promise.reject(error);
     if(failure==='synchronous read')event.target.files[0].text=()=>{throw error;};
-    if(failure==='parse')c.parseSvgDocument=()=>{throw error;};
-    if(failure==='Panel Manager initialization')c.createPanelManagerStateFromModel=()=>{throw error;};
+    if(failure==='parse')c.parseSvgSketchGeometry=()=>{throw error;};
+    if(failure==='contour validation')c.parseSvgSketchGeometry=()=>({...before.box.svgModel,panels:[]});
     if(failure==='diagnostics')c.formatImportDiagnosticMessage=()=>{throw error;};
-    if(failure==='publication')owner.transact=()=>{throw error;};
+    if(failure==='publication')owner.importSvgSketch=()=>{throw error;};
     await c.handleImport(event);
     assert.equal(owner.getSnapshot(),before);
     assert.equal(c.undoStack,undo);assert.equal(c.redoStack,redo);
-    assert.equal(c.errorMessage,error.message);assert.equal(event.target.value,'');
+    if (failure === 'contour validation') assert.match(c.errorMessage,/cannot transfer safely/);
+    else assert.equal(c.errorMessage,error.message);
+    assert.equal(event.target.value,'');
     lockHarness.render();assert.equal(lockHarness.lock.isImporting,false);
     const retry=c.importLock.acquire();assert.ok(retry);c.importLock.release(retry);
   });
@@ -256,12 +260,12 @@ test('stale/rejected import resets input and permits the exact same File to be s
   lockHarness.render();assert.equal(lockHarness.lock.isImporting,false);
   file.text=()=>Promise.resolve('retry');event.target.value='chosen.svg';
   await c.handleImport(event);
-  assert.equal(owner.getSnapshot().box.svgModel.content,'retry');assert.equal(event.target.value,'');
+  assert.equal(owner.getBoxScope().box.svgModel.panels.length,4);assert.equal(event.target.value,'');
 });
 
 test('publication refusal leaves history/project unchanged and releases the lock',async()=>{
   const {projectOwner:owner,context:c}=importHarness();const before=owner.getSnapshot();
-  owner.transact=()=>({outcome:'rejected'});
+  owner.importSvgSketch=()=>({outcome:'rejected'});
   const event=eventFor(Promise.resolve('rejected'));
   await c.handleImport(event);assert.equal(owner.getSnapshot(),before);assert.equal(event.target.value,'');
   const retry=c.importLock.acquire();assert.ok(retry);c.importLock.release(retry);
@@ -269,16 +273,16 @@ test('publication refusal leaves history/project unchanged and releases the lock
 
 test('lock stays active through coherent publication and Panel Manager/history transitions',async()=>{
   const {projectOwner:owner,context:c}=importHarness();
-  c.parseSvgDocument=()=>({...api.createInitialBoxState().svgModel,panels:[{...owner.getSnapshot().box.svgModel.panels[0],id:'imported-panel'}]});
-  const original=c.createPanelManagerStateFromModel;
-  c.createPanelManagerStateFromModel=model=>{assert.equal(c.importLock.acquire(),null);return original(model);};
+  const parse = c.parseSvgSketchGeometry;
+  c.parseSvgSketchGeometry=text=>{assert.equal(c.importLock.acquire(),null);return parse(text);};
+  c.formatImportDiagnosticMessage=()=> 'Panel diagnostics';
   owner.subscribe(()=>assert.equal(c.importLock.acquire(),null,'publication is locked'));
-  for(const name of ['setCanvasViewBox','setActivePanelId','setActiveHoleId','setIsPanelManagerModalOpen',
+  for(const name of ['setCanvasViewBox','setActivePanelId','setActiveHoleId','setImportSummary',
     'setActiveTool','setUndoStack','setRedoStack','setExpandedTBGroups','setExpandedSGroups','setErrorMessage']) {
     const setter=c[name];c[name]=value=>{assert.equal(c.importLock.acquire(),null,name);setter(value);};
   }
   await c.handleImport(eventFor(Promise.resolve('panel')));
-  assert.equal(c.isPanelManagerModalOpen,true);assert.ok(owner.getSnapshot().box.panelManager.panels['imported-panel']);
+  assert.equal(c.importSummary,'Panel diagnostics');assert.equal(Object.keys(owner.getBoxScope().box.panelManager.panels).length,4);
   assert.equal(c.undoStack.length,1);assert.equal(c.redoStack.length,0);
   const next=c.importLock.acquire();assert.ok(next);c.importLock.release(next);
 });
@@ -290,7 +294,7 @@ test('old release cannot unlock a newer import; unmounted successful read cannot
   c.importLock.release(next);
   const read=deferred(),job=c.handleImport(eventFor(read.promise)),before=owner.getSnapshot();
   lockHarness.unmount();const calls=lockHarness.setters.length;
-  for(const name of ['setErrorMessage','setUndoStack','setRedoStack','setCanvasViewBox','setIsPanelManagerModalOpen'])
+  for(const name of ['setErrorMessage','setUndoStack','setRedoStack','setCanvasViewBox','setImportSummary'])
     c[name]=()=>assert.fail(`${name} after unmount`);
   read.resolve('late success');await job;
   assert.equal(owner.getSnapshot(),before);assert.equal(lockHarness.setters.length,calls);
@@ -304,10 +308,10 @@ test('owner sequence guard still rejects superseded publication, and stale clean
   event.target.value='later selection.svg';
   read.resolve('superseded');await job;
   assert.equal(owner.getSnapshot(),before);assert.equal(event.target.value,'later selection.svg');
-  assert.equal(c.boxTransactions.replaceSource(newer,before.box.svgModel,before.box.panelManager).outcome,'accepted','UI cleanup does not invalidate a newer owner token');
+  assert.equal(owner.importSvgSketch(newer,before.box.svgModel).outcome,'accepted','UI cleanup does not invalidate a newer owner token');
   const olderToken=owner.beginBoxImport(),newerToken=owner.beginBoxImport();
-  assert.equal(c.boxTransactions.replaceSource(olderToken,before.box.svgModel,before.box.panelManager).outcome,'rejected');
-  assert.equal(c.boxTransactions.replaceSource(newerToken,{...before.box.svgModel,content:'replacement'},before.box.panelManager).outcome,'accepted');
+  assert.equal(owner.importSvgSketch(olderToken,before.box.svgModel).outcome,'rejected');
+  assert.equal(owner.importSvgSketch(newerToken,before.box.svgModel).outcome,'accepted');
 });
 
 test('ordinary edits structurally share source/output; no capture/projection/full-project clone in the production hot path',()=>{
@@ -343,7 +347,7 @@ test('an import remains stale even after restoring the identical old BOX object'
   const owner=api.createGlobalProjectHistory(); const before=owner.getSnapshot(); const token=owner.beginBoxImport();
   const box=api.createBoxTransactionAdapter(owner); box.transact('change',b=>({...b,projectSettings:{...b.projectSettings,kerfMm:1}})); owner.traverse('undo');
   assert.equal(owner.isCurrentBoxImport(token),false);
-  assert.equal(box.replaceSource(token,before.box.svgModel,before.box.panelManager).outcome,'rejected');
+  assert.equal(owner.importSvgSketch(token,before.box.svgModel).outcome,'rejected');
   assert.equal(owner.getSnapshot(),before);
 });
 
@@ -403,38 +407,40 @@ test('BOX global capture preserves an explicit empty assignment target for assig
   assert.equal(owner.getSnapshot().box.displayConnectionId,initial.box.displayConnectionId);
 });
 
-test('source replacement frames retain complete parsed source, reset dependent data, and traverse without replay', async () => {
+test('one import frame owns Drawing, selected BOX source and chronology; the existing legacy source is retained', async () => {
   const {projectOwner: owner, context: c} = importHarness();
   c.updateProjectSettings({kerfMm:.28}); c.updateProjectSettings({kerfMm:.39}); c.undoLastEdit();
   assert.ok(c.undoStack.length && c.redoStack.length);
-  const before = owner.getSnapshot();
-  const imported = structuredClone(before.box.svgModel);
-  imported.content = imported.content.replace('original source', 'replacement source');
-  imported.innerMarkup = imported.innerMarkup.replace('original source', 'replacement source');
-  c.parseSvgDocument = text => { assert.equal(text, imported.content); return imported; };
-  const results = observeBoxActions(c);
-  await c.handleImport(eventFor(Promise.resolve(imported.content)));
-  assert.equal(results.length, 1);
-  const result = results[0], after = owner.getSnapshot();
-  assert.equal(result.outcome, 'accepted'); assert.equal(result.history.undo.length, 2);
-  assertCompleteFrame(result.history.undo.at(-1).frame, before); assertCompleteFrame(result.frame, after);
-  assert.equal(after.drawingDocument, before.drawingDocument);
-  assert.equal(after.box.connections, before.box.connections);
-  assert.deepEqual(after.box.svgModel, imported);
-  assert.deepEqual(after.box.panelManager, api.createPanelManagerStateFromModel(imported));
-  const empty = api.createInitialBoxState();
-  for (const key of Object.keys(empty)) {
-    if (!['connections','svgModel','panelManager','generatedGeometrySnapshot'].includes(key)) assert.deepEqual(after.box[key], empty[key], key);
-  }
-  assert.deepEqual(after.box.generatedGeometrySnapshot.generatedGeometry, []);
-  assert.equal(c.undoStack.length, 2); assert.equal(c.redoStack.length, 0);
+  const before = owner.getSnapshot(), beforeFrame = owner.getHistory().current;
+  let notified = 0;
+  const unsubscribe = owner.subscribe(() => {
+    notified++;
+    const project = owner.getSnapshot(), scope = owner.getBoxScope();
+    assert.equal(project.constructionOperations.at(-1).id,scope.id);
+    assert.equal(project.chronology.at(-1).id,scope.id);
+    assert.equal(scope.box.svgModel.panels.length,4);
+  });
+  await c.handleImport(eventFor(Promise.resolve('new SVG')));
+  unsubscribe();
+  const after = owner.getSnapshot(), afterFrame = owner.getHistory().current, scope = owner.getBoxScope();
+  assert.equal(notified,1);
+  assert.equal(owner.getPublication().activeWorkspace,'construction');
+  assert.equal(owner.getPublication().editingSketchId,null);
+  assert.equal(owner.getHistory().undo.at(-1).frame,beforeFrame);
+  assertCompleteFrame(afterFrame,after);
+  assert.equal(after.box,before.box);
+  assert.equal(scope.box.svgModel.drawingSource.sketchId,after.drawingDocument.sketchOrder.at(-1));
+  assert.equal(scope.box.panelManager.isApplied,false);
+  assert.deepEqual(scope.box.connections,{});
+  assert.equal(c.undoStack.length,2); assert.equal(c.redoStack.length,0);
 
   c.undoLastEdit();
-  assertCompleteFrame(owner.getHistory().current, before);
-  assert.ok(owner.getSnapshot().box.generatedGeometrySnapshot.operations.length);
+  assert.equal(owner.getHistory().current,beforeFrame);
+  assert.equal(owner.getSnapshot(),before);
   c.redoLastEdit();
-  assertCompleteFrame(owner.getHistory().current, after);
-  assert.equal(owner.getSnapshot(), after);
+  assert.equal(owner.getHistory().current,afterFrame);
+  assert.equal(owner.getSnapshot(),after);
+  assert.equal(owner.getBoxScope().box,scope.box);
 });
 
 test('pending edits use frozen subtrees through global Undo; normalized no-ops keep Redo and original frames', () => {

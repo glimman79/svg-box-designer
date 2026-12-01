@@ -6,6 +6,10 @@ Base: `eea45842586ba96b522162356a9b20b1f7692b04` (#641), verified directly with 
 
 Merged #657 was browser-tested and accepted by the user. Groups, standalone connections and edits opened from History use one source-bound draft in the global owner. Apply stages a validated preview. OK is the acceptance boundary. Cancel or Escape discards the draft and preserves both history stacks exactly. Open editors handle Escape first. This supersedes W/S first-action acceptance and resumable W/S authoring for new sessions. [Workspace UI contract](GLOBAL_WORKSPACE_UI_SPECIFICATION.md#consistent-tool-exit)
 
+## Imported Sketch sources
+
+**Pending user browser acceptance.** A successful straight SVG import creates a finished Drawing Sketch and selects its derived BOX source. Its Panel Manager approval, TB/W/S membership, manufacturing settings and export follow the Sketch source rules. Earlier approved sources, including legacy independent SVG, retain their definitions and output. [Import contract](MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
+
 ## Automatic Apply on OK
 
 **Merged in #658 and user accepted.** All six browser checks passed on 2026-12-01 at `89f5e46326301d055936346ba42fda764cc26dee`. For imported SVG and Drawing, Apply is optional and previews strict geometry without changing permanent History or Undo/Redo. OK validates and finalizes group membership, removes unused trailing placeholders, and evaluates the latest authored parameters, assignments and current source. It accepts the definitions and matching applied inputs, geometry, manufacturing settings and diagnostics in one owner transition. This supersedes the earlier requirement to allow OK to accept definitions awaiting geometry and the #657 behavior of accepting a previously staged preview.

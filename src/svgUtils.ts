@@ -529,31 +529,32 @@ const addRawClosedContour = (
 
 const distanceBetweenPoints = (first: Point, second: Point): number => Math.hypot(first.x - second.x, first.y - second.y);
 
-const pointsWithinEndpointTolerance = (first: Point, second: Point) => distanceBetweenPoints(first, second) <= IMPORT_REPAIR_CANDIDATE_TOLERANCE_MM;
-
-export const linesIntersect = (a: SvgEdge | TopologySegment, b: SvgEdge | TopologySegment): boolean => {
+export const linesIntersect = (a: SvgEdge | TopologySegment, b: SvgEdge | TopologySegment, tolerance = closedLoopTolerance): boolean => {
   const cross = (p: Point, q: Point, r: Point) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-  const between = (p: Point, q: Point, r: Point) => Math.min(p.x, r.x) - closedLoopTolerance <= q.x && q.x <= Math.max(p.x, r.x) + closedLoopTolerance
-    && Math.min(p.y, r.y) - closedLoopTolerance <= q.y && q.y <= Math.max(p.y, r.y) + closedLoopTolerance;
+  const between = (p: Point, q: Point, r: Point) => Math.min(p.x, r.x) - tolerance <= q.x && q.x <= Math.max(p.x, r.x) + tolerance
+    && Math.min(p.y, r.y) - tolerance <= q.y && q.y <= Math.max(p.y, r.y) + tolerance;
   const d1 = cross(a.start, a.end, b.start);
   const d2 = cross(a.start, a.end, b.end);
   const d3 = cross(b.start, b.end, a.start);
   const d4 = cross(b.start, b.end, a.end);
 
-  if (nearlyEqual(d1, 0) && between(a.start, b.start, a.end)) return true;
-  if (nearlyEqual(d2, 0) && between(a.start, b.end, a.end)) return true;
-  if (nearlyEqual(d3, 0) && between(b.start, a.start, b.end)) return true;
-  if (nearlyEqual(d4, 0) && between(b.start, a.end, b.end)) return true;
+  if (nearlyEqual(d1, 0, tolerance) && between(a.start, b.start, a.end)) return true;
+  if (nearlyEqual(d2, 0, tolerance) && between(a.start, b.end, a.end)) return true;
+  if (nearlyEqual(d3, 0, tolerance) && between(b.start, a.start, b.end)) return true;
+  if (nearlyEqual(d4, 0, tolerance) && between(b.start, a.end, b.end)) return true;
   return (d1 > 0) !== (d2 > 0) && (d3 > 0) !== (d4 > 0);
 };
 
-export const buildTopologyGraph = (segments: SvgEdge[]): TopologyGraph => {
+export const buildTopologyGraph = (segments: SvgEdge[], toleranceMm = IMPORT_REPAIR_CANDIDATE_TOLERANCE_MM): TopologyGraph => {
   const nodes: TopologyNode[] = [];
+  const exactNodes = new Map<string, TopologyNode>();
   const findOrCreateNode = (point: Point): TopologyNode => {
-    const existing = nodes.find((node) => pointsWithinEndpointTolerance(node.point, point));
+    const key = `${point.x},${point.y}`;
+    const existing = toleranceMm === 0 ? exactNodes.get(key) : nodes.find((node) => distanceBetweenPoints(node.point, point) <= toleranceMm);
     if (existing) return existing;
     const node: TopologyNode = { id: `node-${nodes.length + 1}`, point, degree: 0, connectedSegmentIds: [], connectedNodeIds: [] };
     nodes.push(node);
+    if (toleranceMm === 0) exactNodes.set(key, node);
     return node;
   };
 
@@ -640,14 +641,14 @@ export const buildTopologyGraph = (segments: SvgEdge[]): TopologyGraph => {
     const endNode = nodeById.get(endNodeId);
     const selfIntersectionCount = componentSegments.reduce((count, first, firstIndex) => count + componentSegments.slice(firstIndex + 1).filter((second) => {
       const sharesNode = first.startNodeId === second.startNodeId || first.startNodeId === second.endNodeId || first.endNodeId === second.startNodeId || first.endNodeId === second.endNodeId;
-      return !sharesNode && linesIntersect(first, second);
+      return !sharesNode && linesIntersect(first, second, toleranceMm);
     }).length, 0);
     const gapDistance = startNode && endNode ? distanceBetweenPoints(startNode.point, endNode.point) : 0;
     let classification: TopologyChainClassification = 'Unknown';
     if (selfIntersectionCount > 0) classification = 'SelfIntersecting';
     else if (componentSegments.length === 1) classification = 'IsolatedSegment';
     else if (branchCount > 0) classification = 'Branching';
-    else if (startNodeId === endNodeId || (startNode && endNode && pointsWithinEndpointTolerance(startNode.point, endNode.point))) classification = 'ClosedLoop';
+    else if (startNodeId === endNodeId || (startNode && endNode && gapDistance <= toleranceMm)) classification = 'ClosedLoop';
     else if (degreeOneNodes.length === 2) classification = 'OpenChain';
 
     const chain: TopologyChain = {
@@ -668,11 +669,11 @@ export const buildTopologyGraph = (segments: SvgEdge[]): TopologyGraph => {
     component.chainIds.push(chain.id);
   });
 
-  return { toleranceMm: IMPORT_REPAIR_CANDIDATE_TOLERANCE_MM, segments: topologySegments, nodes, components, chains };
+  return { toleranceMm, segments: topologySegments, nodes, components, chains };
 };
 
-const buildImportDiagnostics = (rawGeometry: RawImportedGeometry, allEdges: SvgEdge[]): ImportDiagnostics => {
-  const topology = buildTopologyGraph(allEdges);
+const buildImportDiagnostics = (rawGeometry: RawImportedGeometry, allEdges: SvgEdge[], toleranceMm?: number): ImportDiagnostics => {
+  const topology = buildTopologyGraph(allEdges, toleranceMm);
   const chains = topology.chains.map((chain): ImportDiagnosticChain => ({
     id: chain.id,
     segmentCount: chain.segmentIds.length,
@@ -688,7 +689,7 @@ const buildImportDiagnostics = (rawGeometry: RawImportedGeometry, allEdges: SvgE
   const openChains = chains.filter((chain) => chain.classification === 'OpenChain');
 
   return {
-    toleranceMm: IMPORT_REPAIR_CANDIDATE_TOLERANCE_MM,
+    toleranceMm: topology.toleranceMm,
     closedContoursFound: chains.filter((chain) => chain.classification === 'ClosedLoop').length,
     looseEdgesFound: rawGeometry.looseEdges.length,
     openChainsFound: openChains.length,
@@ -721,6 +722,8 @@ export const formatImportDiagnosticMessage = (model: Pick<SvgDocumentModel, 'pan
       `Created from topology closed loops: ${diagnostics.topologyPanelsCreated}`,
       `Open chains: ${diagnostics.openChainsFound}`,
       `Branching: ${diagnostics.branchingChainsFound}`,
+      `Isolated: ${diagnostics.isolatedSegmentsFound}`,
+      `Self intersections: ${diagnostics.selfIntersectionsFound}`,
       'No repair has been performed.',
     ].join('\n');
   }
@@ -737,10 +740,10 @@ export const formatImportDiagnosticMessage = (model: Pick<SvgDocumentModel, 'pan
   ].join('\n');
 };
 
-const repairRawImportedGeometry = (rawGeometry: RawImportedGeometry, edges: SvgEdge[]): RawImportedGeometry => ({
+const repairRawImportedGeometry = (rawGeometry: RawImportedGeometry, edges: SvgEdge[], toleranceMm?: number): RawImportedGeometry => ({
   contours: rawGeometry.contours,
   looseEdges: rawGeometry.looseEdges,
-  diagnostics: buildImportDiagnostics(rawGeometry, edges),
+  diagnostics: buildImportDiagnostics(rawGeometry, edges, toleranceMm),
 });
 
 const pointKeysMatch = (first: Point, second: Point): boolean => first.x === second.x && first.y === second.y;
@@ -805,8 +808,9 @@ type ClosedLoop = {
 
 export const getSignedArea = (contour: Point[]): number => (
   contour.reduce((total, point, index) => {
+    const origin = contour[0];
     const next = contour[(index + 1) % contour.length];
-    return total + (point.x * next.y - next.x * point.y);
+    return total + ((point.x - origin.x) * (next.y - origin.y) - (next.x - origin.x) * (point.y - origin.y));
   }, 0) / 2
 );
 
@@ -862,7 +866,6 @@ const createSvgPanel = (
   contour: Point[],
   bounds: SourceBounds | undefined,
   edgeIds: string[],
-  parentPanelId?: string,
 ): SvgPanel | undefined => {
   if (!bounds) {
     return undefined;
@@ -875,7 +878,6 @@ const createSvgPanel = (
     outerEdgeIds: edgeIds,
     innerEdgeIds: [],
     bounds,
-    ...(parentPanelId ? { parentPanelId } : {}),
     contour,
     edgeIds,
   };
@@ -921,18 +923,22 @@ const buildPanelsFromClosedLoops = (loops: ClosedLoop[]): SvgPanel[] => {
 
   loops.forEach((loop) => {
     if (loop.classification !== 'PANEL') return;
+    const panel = createSvgPanel(panels, loop.contour, loop.bounds, loop.edgeIds);
+    if (panel) panelByLoopId.set(loop.id, panel);
+  });
+
+  loops.forEach((loop) => {
+    const panel = panelByLoopId.get(loop.id);
+    if (!panel) return;
     let parentLoopId = loop.parentLoopId;
-    let parentPanelId: string | undefined;
     while (parentLoopId) {
       const parentLoop = loopById.get(parentLoopId);
       if (parentLoop?.classification === 'PANEL') {
-        parentPanelId = panelByLoopId.get(parentLoop.id)?.id;
+        panel.parentPanelId = panelByLoopId.get(parentLoop.id)?.id;
         break;
       }
       parentLoopId = parentLoop?.parentLoopId;
     }
-    const panel = createSvgPanel(panels, loop.contour, loop.bounds, loop.edgeIds, parentPanelId);
-    if (panel) panelByLoopId.set(loop.id, panel);
   });
 
   loops.forEach((loop) => {
@@ -1000,6 +1006,12 @@ export const createSvgPanelsFromClosedContours = (rawGeometry: RawImportedGeomet
   }
 
   return buildPanelsFromClosedLoops(buildContainmentTree(loops, diagnostics));
+};
+
+export const analyzeStraightSvgContours = (geometry: RawImportedGeometry, edges: SvgEdge[]) => {
+  const raw = repairRawImportedGeometry(geometry, edges, 0);
+  const panels = createSvgPanelsFromClosedContours(raw);
+  return { panels, importDiagnostics: raw.diagnostics! };
 };
 
 const parsePathSegments = (pathData: string | null, source: string, edges: SvgEdge[], rawGeometry: RawImportedGeometry) => {
@@ -1145,15 +1157,18 @@ const getCanvasMetrics = (svgElement: SVGSVGElement) => {
   };
 };
 
-export const parseSvgDocument = (svgText: string): SvgDocumentModel => {
+export const readSvgDocument = (svgText: string): Document => {
   const document = new DOMParser().parseFromString(svgText, 'image/svg+xml');
-  const parserError = document.querySelector('parsererror');
-  const svgElement = document.querySelector('svg');
-
-  if (parserError || !svgElement) {
+  const root = document.documentElement;
+  if (!root || root.localName !== 'svg' || (root.namespaceURI && root.namespaceURI !== 'http://www.w3.org/2000/svg')
+    || document.querySelector('parsererror')) {
     throw new Error('The selected file is not a valid SVG document.');
   }
+  return document;
+};
 
+export const parseSvgDocument = (svgText: string): SvgDocumentModel => {
+  const svgElement = readSvgDocument(svgText).documentElement as unknown as SVGSVGElement;
   sanitizeSvg(svgElement);
   const rootAttributes = {
     width: svgElement.getAttribute('width'),

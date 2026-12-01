@@ -4,7 +4,9 @@ import { BoxSketchLayer, previewContours, sourceHits } from './app/BoxSketchLaye
 import { getBoxScope, appliedGeometryInputs, currentBoxGeometrySnapshot, hasImportedSource, IMPORTED_SOURCE, isSourceApproved,
   needsBoxGeometryApply, sourceStatus, validateDrawingApproval } from './app/boxSources';
 import { flushSync } from 'react-dom';
-import { exportLabeledSvg, formatImportDiagnosticMessage, getEdgeAssignmentDisplayLabels, parseSvgDocument } from './svgUtils';
+import { exportLabeledSvg, formatImportDiagnosticMessage, getEdgeAssignmentDisplayLabels } from './svgUtils';
+import { parseSvgSketchGeometry } from './svgSketchGeometry';
+import { zoomViewBoxAtPointPreservingAspect } from './app/drawingGrid';
 import { layoutPanelLabels } from './app/labelLayout';
 import { formatFixedNumericValue, parseCompleteNumericDraft } from './app/numericDraft';
 import { getBucketEdgeAssignment, getBucketSlotAssignments, filterAssignmentMembers } from './app/assignmentBuckets';
@@ -36,7 +38,7 @@ import { startWallGroupWorkflow } from './app/wallWorkflow';
 import { getDefaultSlotRole, startSGroupWorkflow } from './app/sWorkflow';
 import { buildTBDisplayLabelAliasMap, startTBGroupWorkflow } from './app/tbWorkflow';
 import { applyTabsToContour, buildInsetPanelContour, buildPanelGeometry, buildTabSegmentPlansByConnectionId, getPanelEdgeOperations, buildGeneratedTBGeometryItems, recalculateAutomaticTBFingerWidths, resolveTBThickness, validateCurrentTBEdgeCompatibility, validateGeneratedTBContributions } from './app/tbGeometry';
-import { buildPanelContainmentTree, createPanelManagerStateFromModel, DEFAULT_PANEL_THICKNESS_MM, validatePanelManagerState } from './app/panelManagerModel';
+import { buildPanelContainmentTree, DEFAULT_PANEL_THICKNESS_MM, validatePanelManagerState } from './app/panelManagerModel';
 import type { PanelEdgeOperation, TabSegmentPlan } from './app/tbGeometry';
 import type { PanelContour } from './app/sharedGeometry';
 import type { PanelGeometryBuildResult } from './app/sharedPanelGeometry';
@@ -266,8 +268,8 @@ const getSGroupActionNumber = (connections: ConnectionMap, activeSGroup: ActiveS
 
 const getNextLabel = (prefix: LabelPrefix, labels: string[]) => getNextConnectionLabel(prefix, labels);
 
-const minZoom = 0.1;
-const maxZoom = 20;
+const minimumAnnotationScale = 0.1;
+const maxBoxZoomIn = 20;
 const buttonZoomFactor = 1.25;
 const wheelZoomSensitivity = 0.0015;
 const annotationFontSizePx = 7;
@@ -288,27 +290,6 @@ const parseViewBox = (viewBox: string): CanvasViewBox => {
 
 const formatViewBox = ({ x, y, width, height }: CanvasViewBox) => `${x} ${y} ${width} ${height}`;
 
-const zoomViewBox = (
-  viewBox: CanvasViewBox,
-  factor: number,
-  center: { x: number; y: number },
-  originalViewBox: CanvasViewBox,
-): CanvasViewBox => {
-  const currentZoom = originalViewBox.width / viewBox.width;
-  const nextZoom = Math.min(maxZoom, Math.max(minZoom, currentZoom * factor));
-  const clampedFactor = nextZoom / currentZoom;
-  const nextWidth = viewBox.width / clampedFactor;
-  const nextHeight = viewBox.height / clampedFactor;
-  const centerXRatio = (center.x - viewBox.x) / viewBox.width;
-  const centerYRatio = (center.y - viewBox.y) / viewBox.height;
-
-  return {
-    x: center.x - nextWidth * centerXRatio,
-    y: center.y - nextHeight * centerYRatio,
-    width: nextWidth,
-    height: nextHeight,
-  };
-};
 const getAssignedConnectionId = (assignment: EdgeAssignmentBucket | undefined) => {
   const edgeAssignment = getBucketEdgeAssignment(assignment);
   const slotAssignment = getBucketSlotAssignments(assignment)[0];
@@ -478,7 +459,7 @@ function ProjectWorkspace({ projectOwner, position }: {
   const draft = position.constructionDraft;
   const activeTool = requestedTool === 'TB' || requestedTool === 'W' || requestedTool === 'S'
     ? draft?.tool ?? 'select' : working || requestedTool === 'PM' ? requestedTool : 'select';
-  const [isPanelManagerModalOpen, setIsPanelManagerModalOpen] = useState(false);
+  const [importSummary, setImportSummary] = useState<string | null>(null);
   const [activePanelId, setActivePanelId] = useState<string | null>(null);
   const [activeHoleId, setActiveHoleId] = useState<string | null>(null);
   const [isClearDialogOpen, setIsClearDialogOpen] = useState(false);
@@ -489,7 +470,7 @@ function ProjectWorkspace({ projectOwner, position }: {
   useLayoutEffect(() => {
     setHistoryHover(null);
     setHoverSources(current => current.length ? [] : current);
-  }, [renderEpoch, activeTool, importLock.isImporting, isClearDialogOpen, isPanelManagerModalOpen, isProfileOffsetProfileSelectionActive]);
+  }, [renderEpoch, activeTool, importLock.isImporting, isClearDialogOpen, importSummary, isProfileOffsetProfileSelectionActive]);
 
   const availableLabels = useMemo(() => Object.keys(connections), [connections]);
   const selectedLabelId = displayConnectionId;
@@ -665,24 +646,20 @@ function ProjectWorkspace({ projectOwner, position }: {
     if (!file || renderEpoch !== projectOwner.getEpoch() || projectOwner.getPublication().activeWorkspace !== 'construction') return;
     const token = importLock.acquire();
     if (!token) return;
-    // Acquiring import cancels a construction draft and invalidates its old input handlers.
-    const transactions = renderEpoch === projectOwner.getEpoch() ? boxTransactions
-      : createBoxTransactionAdapter(projectOwner, projectOwner.getEpoch());
     try {
       const text = await file.text();
       if (!importLock.isCurrent(token)) return;
-      const parsedSvg = parseSvgDocument(text);
-      const nextPanelManager = createPanelManagerStateFromModel(parsedSvg);
-      const diagnosticMessage = formatImportDiagnosticMessage(parsedSvg);
-      const result = transactions.replaceSource(token, parsedSvg, nextPanelManager);
-      if (result.outcome === 'rejected') {
-        if (importLock.isCurrent(token)) setErrorMessage(result.error instanceof Error ? result.error.message : 'Unable to replace the SVG source.');
+      const geometry = parseSvgSketchGeometry(text);
+      const diagnosticMessage = formatImportDiagnosticMessage(geometry);
+      const result = projectOwner.importSvgSketch(token, geometry);
+      if (result.outcome !== 'accepted') {
+        if (importLock.isCurrent(token)) setErrorMessage(result.error instanceof Error ? result.error.message : 'Unable to import SVG.');
         return;
       }
       geometryRuntimeDebugCaptureRef.current = null;
       setActivePanelId(null);
       setActiveHoleId(null);
-      setIsPanelManagerModalOpen(parsedSvg.panels.length > 0);
+      setImportSummary(geometry.panels.length ? diagnosticMessage : null);
       setActiveTool('select');
       setExpandedTBGroups({});
       setExpandedSGroups({});
@@ -813,7 +790,7 @@ function ProjectWorkspace({ projectOwner, position }: {
   };
 
   useCadEscapeToolExit(activeWorkspace === 'construction' && !importLock.isImporting && !isClearDialogOpen, () => {
-    if (isPanelManagerModalOpen) { setIsPanelManagerModalOpen(false); setActiveTool('PM'); return; }
+    if (importSummary) { setImportSummary(null); setActiveTool('PM'); return; }
     if (sourceChoices.length) { setSourceChoices([]); setHoverSources([]); return; }
     const editor = document.activeElement;
     if (draft && editor instanceof HTMLInputElement && editor.type === 'number') {
@@ -981,7 +958,7 @@ function ProjectWorkspace({ projectOwner, position }: {
     if (source !== restored.svgModel) {
       setActiveTool(restored.panelManager.isApplied || !restored.svgModel.panels.length ? 'select' : 'PM');
     }
-    setIsPanelManagerModalOpen(false);
+    setImportSummary(null);
   };
 
   // The next input in the same browser task can target a newly enabled command
@@ -1054,7 +1031,7 @@ function ProjectWorkspace({ projectOwner, position }: {
     projectOwner.setBoxContext({ assignmentTargetConnectionId: null, displayConnectionId: null, selectedEdgeId: null });
     setActivePanelId(null);
     setActiveHoleId(null);
-    setIsPanelManagerModalOpen(false);
+    setImportSummary(null);
     setErrorMessage('');
   };
 
@@ -1091,7 +1068,7 @@ function ProjectWorkspace({ projectOwner, position }: {
       return { ...before, connections, panelManager: applied, generatedGeometrySnapshot: snapshot };
     });
     if (!reportBoxResult(result, 'Unable to apply Panel Manager.')) return;
-    setIsPanelManagerModalOpen(false);
+    setImportSummary(null);
     setActivePanelId(null);
     setActiveHoleId(null);
   };
@@ -1174,8 +1151,8 @@ function ProjectWorkspace({ projectOwner, position }: {
     y: canvasViewBox.y + canvasViewBox.height / 2,
   }) => {
     cameraInitialized.current = true;
-    const originalViewBox = parseViewBox(svgModel.viewBox);
-    setCanvasViewBox((currentViewBox) => zoomViewBox(currentViewBox, factor, center, originalViewBox));
+    const minimumWidth = parseViewBox(svgModel.viewBox).width / maxBoxZoomIn;
+    setCanvasViewBox(current => zoomViewBoxAtPointPreservingAspect(current, factor, center, minimumWidth));
   };
 
   const getCanvasViewportSize = (fallbackViewBox: CanvasViewBox) => {
@@ -1508,7 +1485,7 @@ function ProjectWorkspace({ projectOwner, position }: {
     return null;
   };
 
-  const labelScale = Math.max(canvasViewBox.width / Math.max(canvasViewportSize.width, 1), minZoom);
+  const labelScale = Math.max(canvasViewBox.width / Math.max(canvasViewportSize.width, 1), minimumAnnotationScale);
   const labelEdgeOffset = annotationEdgeOffsetPx * labelScale;
   const hoveredEntry = historyHover?.epoch === renderEpoch
     ? project.chronology?.find(entry => entry.id === historyHover.id) : undefined;
@@ -1706,7 +1683,7 @@ function ProjectWorkspace({ projectOwner, position }: {
       />
       <a ref={downloadRef} className="visually-hidden" aria-hidden="true">download</a>
 
-      {isPanelManagerModalOpen && (
+      {importSummary && (
         <div className="clear-dialog-backdrop" role="presentation">
           <div className="clear-dialog panel-manager-modal" role="dialog" aria-modal="true" aria-labelledby="panel-manager-title">
             <h2 id="panel-manager-title">Panel Manager</h2>
@@ -1714,11 +1691,11 @@ function ProjectWorkspace({ projectOwner, position }: {
               <h3>Import summary</h3>
               <p>Panel count: {svgModel.panels.length}</p>
               <p>Hole count: {svgModel.panels.reduce((total, panel) => total + panel.innerContours.length, 0)}</p>
-              {formatImportDiagnosticMessage(svgModel).split('\n').map((line) => <p key={line}>{line}</p>)}
+              {importSummary.split('\n').map((line) => <p key={line}>{line}</p>)}
               <p>Please assign panel thickness in Panel Manager before continuing, or accept the project default thickness.</p>
             </div>
             <div className="clear-dialog-actions">
-              <button className="toolbar-button primary" type="button" onClick={() => { setIsPanelManagerModalOpen(false); setActiveTool('PM'); }}>OK</button>
+              <button className="toolbar-button primary" type="button" onClick={() => { setImportSummary(null); setActiveTool('PM'); }}>OK</button>
             </div>
           </div>
         </div>

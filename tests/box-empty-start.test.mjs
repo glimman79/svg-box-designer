@@ -21,9 +21,8 @@ assert.ok(viewBoxValues.every(Number.isFinite), 'the empty Box fallback viewBox 
 assert.ok(viewBoxValues[2] > 0 && viewBoxValues[3] > 0, 'the empty Box fallback viewBox has positive dimensions');
 assert.match(app, /if \(!contentBounds\) \{\s*return fallbackViewBox;\s*\}/, 'Fit uses the safe document viewBox when geometry is empty');
 
-assert.match(app, /boxTransactions.replaceSource\(token, parsedSvg, nextPanelManager/, 'import supplies parsed BOX source and Panel Manager to the guarded replacement');
-assert.match(fs.readFileSync('src/app/boxTransactionAdapter.ts', 'utf8'), /owner\.isCurrentBoxImport\(token\)/, 'replacement publishes through the guarded owner');
-assert.match(app, /createPanelManagerStateFromModel\(parsedSvg\)/, 'imported geometry still enters Panel Manager');
+assert.match(app, /projectOwner.importSvgSketch\(token, geometry\)/, 'import supplies validated straight geometry to the guarded Sketch transaction');
+assert.match(app, /setImportSummary\(geometry.panels.length/, 'derived panels still enter Panel Manager review');
 assert.match(fs.readFileSync('src/app/globalProjectHistory.ts', 'utf8'), /box = \{ \.\.\.frame.box.data, \.\.\.frame.box.context \}/, 'restore uses complete captured data and context');
 assert.match(app, /useCadWheelCapture\(svgRef,/, 'Box retains shared CAD wheel capture');
 

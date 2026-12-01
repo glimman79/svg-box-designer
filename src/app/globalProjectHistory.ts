@@ -12,6 +12,8 @@ import { boxStateFields, type BoxRestorationContext, type BoxStateCapture, type 
   type ProjectStateCapture, type ProjectStateSource } from './projectState';
 import { createEmptySketch, DEFAULT_WORKSPACE, selectWorkspace, type ProjectDrawingDocument, type SupportedWorkspace, type WorkspaceId } from './drawingTypes';
 import type { PanelCompositionAuthorityMode } from './generatedGeometryAuthority';
+import type { SvgSketchGeometry } from '../svgSketchGeometry';
+import { populateSvgSketch, validateSvgSketchPanels } from './svgSketchImport';
 
 type Module = ProjectTransactionMetadata['module'];
 export const workspaceForEdit = (module: Module) => module === 'box' ? 'construction' : 'drawing';
@@ -133,7 +135,7 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
     // return to the same project root before a component can render.
     return owner.publishFrame(before.project, root, () => {
       publication = position;
-      if (invalidate) owner.invalidateBoxImports();
+      if (invalidate || activeWorkspace !== before.activeWorkspace) owner.invalidateBoxImports();
     });
   }
 
@@ -143,7 +145,7 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
     if (after.chronology !== before.chronology || after.constructionOperations !== before.constructionOperations) {
       throw new TypeError('Operation maintenance belongs to the project');
     }
-    if (after.boxSources !== before.boxSources) {
+    if (after.boxSources?.sketches !== before.boxSources?.sketches) {
       validateSourceEdit(publication.project, after.boxSources?.sketches as BoxSources['sketches'] | undefined);
     }
     if (after.box.data.edgeAssignments !== before.box.data.edgeAssignments
@@ -293,20 +295,44 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
     return publish(publication.history, publication.project, 'context', 'drawing', null);
   }
 
+  function appendSketch(tx: ProjectTransaction, id: string, imported?: SvgSketchGeometry) {
+    const doc = tx.getCandidate().drawingDocument;
+    const names = new Set(Object.values(doc.sketches).map(sketch => sketch.name));
+    let number = doc.sketchOrder.length + 1;
+    while (names.has(`Sketch ${number}`)) number++;
+    const empty = createEmptySketch(id, `Sketch ${number}`);
+    const sketch = imported ? populateSvgSketch(empty, imported) : empty;
+    tx.update(frame => ({ ...frame, drawingDocument: { ...doc, activeSketchId: id,
+      sketches: { ...doc.sketches, [id]: sketch }, sketchOrder: [...doc.sketchOrder, id] } }));
+  }
+
   function newSketch() {
     if (staging || publication.activeWorkspace !== 'drawing' || publication.editingSketchId !== null) return false;
     const id = 'sketch-' + newIdentityToken();
     const result = commit('drawing', 'New Sketch', tx => {
-      const doc = tx.getCandidate().drawingDocument;
-      const names = new Set(Object.values(doc.sketches).map(s => s.name));
-      let number = doc.sketchOrder.length + 1;
-      while (names.has(`Sketch ${number}`)) number++;
-      const sketch = createEmptySketch(id, `Sketch ${number}`);
-      tx.update(frame => ({ ...frame, drawingDocument: { ...doc, activeSketchId: id,
-        sketches: { ...doc.sketches, [id]: sketch }, sketchOrder: [...doc.sketchOrder, id] } }));
+      appendSketch(tx, id);
       return 'accept';
     }, undefined, id);
     return result.outcome === 'accepted';
+  }
+
+  function isCurrentBoxImport(token: ReturnType<typeof owner.beginBoxImport>) {
+    return publication.activeWorkspace === 'construction' && !publication.constructionDraft && owner.isCurrentBoxImport(token);
+  }
+
+  function importSvgSketch(token: ReturnType<typeof owner.beginBoxImport>, geometry: SvgSketchGeometry): GlobalEditResult {
+    const current = () => isCurrentBoxImport(token);
+    if (!current()) return { outcome: 'rejected' };
+    return commit('box', 'Import SVG Sketch', tx => {
+      const id = 'sketch-' + newIdentityToken();
+      appendSketch(tx, id, geometry);
+      const frame = tx.getCandidate();
+      const operation = frame.constructionOperations.at(-1)!;
+      const boxSources = frame.boxSources!;
+      validateSvgSketchPanels(geometry, boxSources.sketches[operation.id].svgModel);
+      tx.update(candidate => ({ ...candidate, boxSources: { ...boxSources, selection: { id: operation.id } } }));
+      return 'accept';
+    }, current);
   }
 
   function traverse(direction: 'undo' | 'redo') {
@@ -380,6 +406,6 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
     commitConstructionDeletion: (action: ProjectTransactionAction, admit: () => boolean) =>
       commit('box', 'Delete construction operation', action, admit),
     acceptConstructionDraft, cancelConstructionDraft,
-    beginBoxImport: () => { cancelConstructionDraft(); return owner.beginBoxImport(); }, isCurrentBoxImport: (token: ReturnType<typeof owner.beginBoxImport>) => publication.activeWorkspace === 'construction' && owner.isCurrentBoxImport(token), invalidateBoxImports: owner.invalidateBoxImports };
+    beginBoxImport: () => { cancelConstructionDraft(); return owner.beginBoxImport(); }, isCurrentBoxImport, importSvgSketch, invalidateBoxImports: owner.invalidateBoxImports };
 }
 export type GlobalProjectHistory = ReturnType<typeof createGlobalProjectHistory>;

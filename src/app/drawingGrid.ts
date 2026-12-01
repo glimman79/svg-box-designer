@@ -43,14 +43,37 @@ export const getVisibleAxisValues = (
   return values;
 };
 
-export const zoomViewBoxAtPoint = <T extends { x: number; y: number; width: number; height: number }>(
+type ViewBox = { x: number; y: number; width: number; height: number };
+type Anchor = { x: number; y: number };
+const maxViewWidth = 8000;
+const maxViewHeight = 6000;
+
+const resizeAtPoint = <T extends ViewBox>(
+  viewBox: T, { x, y }: Anchor, width: number, height: number,
+): T => ({
+  ...viewBox,
+  x: x - width * ((x - viewBox.x) / viewBox.width),
+  y: y - height * ((y - viewBox.y) / viewBox.height),
+  width,
+  height,
+});
+
+export const zoomViewBoxAtPoint = <T extends ViewBox>(
   viewBox: T,
   factor: number,
-  anchor: { x: number; y: number },
+  anchor: Anchor,
 ): T => {
-  const width = Math.min(8000, Math.max(4, viewBox.width / factor));
-  const height = Math.min(6000, Math.max(3, viewBox.height / factor));
-  const xRatio = (anchor.x - viewBox.x) / viewBox.width;
-  const yRatio = (anchor.y - viewBox.y) / viewBox.height;
-  return { ...viewBox, x: anchor.x - width * xRatio, y: anchor.y - height * yRatio, width, height };
+  const width = Math.min(maxViewWidth, Math.max(4, viewBox.width / factor));
+  const height = Math.min(maxViewHeight, Math.max(3, viewBox.height / factor));
+  return resizeAtPoint(viewBox, anchor, width, height);
+};
+
+/** BOX can Fit content beyond the wheel limits and retain its viewport aspect ratio. */
+export const zoomViewBoxAtPointPreservingAspect = <T extends ViewBox>(
+  viewBox: T, factor: number, anchor: Anchor, minimumWidth: number,
+): T => {
+  const zoomOutLimit = Math.min(1, Math.max(viewBox.width / maxViewWidth, viewBox.height / maxViewHeight));
+  const zoomInLimit = Math.max(1, viewBox.width / minimumWidth);
+  const zoom = Math.min(zoomInLimit, Math.max(zoomOutLimit, factor));
+  return zoom === 1 ? viewBox : resizeAtPoint(viewBox, anchor, viewBox.width / zoom, viewBox.height / zoom);
 };

@@ -2,7 +2,7 @@
 
 ## BOX source authority
 
-The imported SVG retains its existing BOX state. Each Drawing Sketch operation can supply another independent BOX state with a derived millimetre geometry model. Drawing owns all editable entities and solved positions. The adapter directs Panel Manager, construction, manufacturing settings and output to the inspected or working source. The generators, composition, FinalGeometry and compensation operate on that source only.
+A legacy independent SVG retains its existing BOX state. Each Drawing Sketch operation supplies an independent BOX state with a derived millimetre geometry model. Drawing owns all editable entities and solved positions, including supported straight SVG imports. The adapter directs Panel Manager, construction, manufacturing settings and output to the inspected or working source. The generators, composition, FinalGeometry and compensation operate on that source only.
 
 The project transaction validates changes to Sketch-owned assignments against current panel edges. A Drawing edit updates the permanent operation and its derived source in the same frame. Compatible Drawing edits regenerate from the applied input stamp in the same transaction, preserving working output and recording diagnostics for blocked construction. Topology changes require review. The previous frame survives for exact Undo and Redo. [Panel provenance and limitations](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#drawing-panel-sources)
 
@@ -46,12 +46,11 @@ The user accepted #658 on 2026-12-01 after all six browser checks passed. OK fin
 
 Merged #659 passed all six user browser checks on 2026-12-01. The source group owns the ordered member list and propagates explicit shared parameter edits to the stored member definitions. The owner fixes accepted membership and claims. Deletion prepares remaining output from the accepted frame and removes the group and its chronology reference in the same publication. The canvas resolves the History lifetime, source, operation, and member identities before projecting composed segments and generated slot features. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 
-## Stage C PR 5 BOX publication boundary
+## SVG import publication
 
-SVG import completes its locked read and parsing before opening a synchronous BOX
-transaction. PM and manufacturing Apply build complete candidates against one owner
-root. Validation, geometry generation and composition selection precede publication
-and any local history update. [Production entry points and rollback](docs/BOX_TRANSACTION_ADAPTER.md).
+**Implemented and automatically tested, pending user browser acceptance.** The locked BOX command parses straight geometry and millimetre transforms in an inert SVG document. The global owner appends a native Drawing Sketch, maintains its operation and reconciles the derived source. It checks the imported panel and hole membership against the projection and selects the new source in the same transaction. Undo/Redo restore stored frames. A legacy BOX SVG keeps its distinct authority and assignments. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
+
+The BOX camera shares Drawing’s model-space zoom-out bounds, preserves its viewport aspect ratio and anchors zoom at the cursor or center. Fit can frame extents beyond the zoom-out limits. Camera navigation does not publish project state. [Workspace camera](docs/GLOBAL_WORKSPACE_UI_SPECIFICATION.md#box-selection-history-and-camera)
 
 ## Stage C PR 4 Drawing publication boundary
 
@@ -136,10 +135,9 @@ capability, not the limit of the new modeling direction.
 
 The future project boundary must distinguish authored 2D sources, 3D-derived geometry,
 and downstream manufacturing geometry, with stable references and provenance. Drawing
-transfer into BOX must respect the existing pipeline below. Current SVG import writes
-the independent BOX source. The planned BOX import creates a Drawing Sketch and derives
-its BOX source through that pipeline. Native Open Project restores the whole editable
-project. [Planned import requirements](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#planned-unified-svg-to-sketch-import)
+transfer into BOX uses the pipeline below. Supported straight SVG import creates a
+Drawing Sketch and derives its BOX source. Native Open Project is planned to restore
+the whole editable project. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
 
 The separate history systems and dependency boundary require technical design:
 

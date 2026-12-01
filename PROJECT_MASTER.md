@@ -1,14 +1,16 @@
 # SVG Box Designer — Project Master
 
-## Current checkpoint — accepted through #659
+## Current checkpoint — accepted through #660
 
-GitHub `main` at `b1f17358316b0a6f0ca0c8868eaaa6a77186ddfc` is the accepted baseline for the Sketch highlight correction. Supported Drawing coordinate changes preserve closed Line panel and edge identities and can regenerate compatible applied BOX operations. Failed operations retain definitions and diagnostics, and invalid output is blocked from export. Mixed TB/W/S composition supports compatible contributions on the same panel. Each working source owns its construction and manufacturing output.
+GitHub `main` at `365ab7f1b5ae33a62fb590b3bf7165a86e7b0690` is the accepted baseline for unified SVG import and BOX zoom. Supported Drawing coordinate changes preserve closed Line panel and edge identities and can regenerate compatible applied BOX operations. Failed operations retain definitions and diagnostics, and invalid output is blocked from export. Mixed TB/W/S composition supports compatible contributions on the same panel. Each working source owns its construction and manufacturing output.
 
 TB, W and S use a shared source-bound draft. Apply previews. OK evaluates and accepts the latest definitions and matching output. Cancel and Escape preserve accepted output and both stacks. The user accepted #658 after all six browser checks passed on 2026-12-01. [PR #658](https://github.com/glimman79/svg-box-designer/pull/658)
 
 The user accepted merged #659 after all six browser checks passed on 2026-12-01. A group owns its fixed A/B membership and shared settings. History hover shows the group’s attributable output and annotations. Reopening allows shared edits and whole-operation deletion. [PR #659](https://github.com/glimman79/svg-box-designer/pull/659)
 
-Whole-Sketch History hover and working-source canvas hover in Select await user browser acceptance. Unified SVG-to-Sketch import is the next planned change. Automatic diagnostics after Finish Sketch, incomplete-contour PM warnings and native Save/Open remain open. Broader Stage E, curved manufacturing transfer and multi-source export remain future work. [Roadmap](ROADMAP.md#current-box-and-drawing-work)
+Whole-Sketch History hover and working-source canvas hover in BOX Select merged in #660. All four user browser checks passed on 2026-12-01 at `365ab7f1b5ae33a62fb590b3bf7165a86e7b0690`. [PR #660](https://github.com/glimman79/svg-box-designer/pull/660)
+
+**Implemented and automatically tested, pending user browser acceptance.** Each supported straight SVG import appends a finished Sketch and selects its derived BOX source. A single global Undo/Redo step carries the native definition, source selection and chronology. Independent legacy SVG and accepted Sketch sources retain their BOX data. BOX zoom-out uses Drawing’s model-space bounds. Automatic diagnostics after Finish Sketch, incomplete-contour PM warnings, native Save/Open, native Circle/Arc import, curved manufacturing transfer and broader Stage E remain future work. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import) · [Roadmap](ROADMAP.md#current-box-and-drawing-work)
 
 ## Stage C.2 PR 5 — BOX source selection and operation history
 
@@ -788,7 +790,7 @@ future architecture tests, not work completed by this decision.
 
 ### 5.1 Import and authoring
 
-The application can begin with an empty Box document or parse an imported SVG into source geometry. Straight edges are detected from supported SVG line/rect/polyline/polygon and straight path forms. Panel Manager identifies panels and supplies thickness before construction tools are applied.
+BOX starts empty. Supported straight SVG geometry becomes native Drawing Lines and SketchPoints, and the same closed-Line projection supplies Panel Manager. Panel Manager supplies thickness before construction tools are applied.
 
 Implemented workflows are:
 

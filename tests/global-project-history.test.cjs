@@ -69,17 +69,24 @@ test('Clear publishes the canonical empty project, empty stacks and fresh sessio
   assert.equal(notifications, 1);
 });
 
-test('unchanged import and Apply keep an existing Redo branch and stored timestamp', () => {
+test('repeating an SVG import creates a new Sketch and branches history; equivalent Apply keeps its timestamp', () => {
   const service=api.createGlobalProjectHistory(), box=api.createBoxTransactionAdapter(service);
-  const source=api.makePopulatedProjectState().box.svgModel, pm=api.createPanelManagerStateFromModel(source);
-  const replace=()=>box.replaceSource(service.beginBoxImport(),source,pm);
-  assert.equal(replace().outcome,'accepted');
-  const imported=service.getSnapshot();
+  const source=api.makePopulatedProjectState().box.svgModel;
+  const importSketch=()=>service.importSvgSketch(service.beginBoxImport(),source);
+  assert.equal(importSketch().outcome,'accepted');
+  const first=service.getBoxScope();
   box.transact('Thickness',b=>({...b,panelManager:{...b.panelManager,defaultThicknessMm:7}}));
-  service.traverse('undo'); const tape=service.getHistory();
-  assert.equal(replace().outcome,'noop'); assert.equal(service.getSnapshot(),imported);
-  assert.equal(service.getHistory(),tape);
-  const stored=imported.box.generatedGeometrySnapshot;
+  service.traverse('undo');
+  assert.equal(service.getHistory().redo.length,1);
+  assert.equal(importSketch().outcome,'accepted');
+  const second=service.getBoxScope();
+  assert.notEqual(second.id,first.id);
+  assert.equal(service.getSnapshot().boxSources.sketches[first.id],first.box);
+  assert.equal(service.getHistory().redo.length,0);
+  assert.equal(service.getHistory().undo.length,2);
+  service.traverse('undo'); assert.equal(service.getBoxScope().box,first.box);
+  service.traverse('redo'); assert.equal(service.getBoxScope().box,second.box);
+  const stored=first.box.generatedGeometrySnapshot;
   const equivalent={...stored,metadata:{...stored.metadata,createdTimestamp:'a later time'}};
   assert.equal(api.retainEquivalentSnapshot(stored,equivalent),stored);
   const changed={...equivalent,metadata:{...equivalent.metadata,assignmentRevision:8}};
@@ -552,7 +559,7 @@ test('legacy accepted active TB rows retain their original identities on admissi
 });
 
 
-test('source replacement after accepted TB Apply resets its input stamp and traverses without reviving cancelled drafts', () => {
+test('additive import after accepted TB Apply keeps its input stamp and traverses without reviving cancelled drafts', () => {
   const {context:c,projectOwner:owner}=draftOwner();
   c.startGroup('TB'); c.assignSelectedLabelToEdge('panel-a-edge-0'); c.assignSelectedLabelToEdge('panel-b-edge-0');
   c.applyPanelPaths(); c.finishGroup('TB'); assert.equal(c.errorMessage,'');
@@ -560,13 +567,12 @@ test('source replacement after accepted TB Apply resets its input stamp and trav
   assert.ok(accepted.box.appliedGeometryInputs);
   c.startGroup('TB'); c.assignSelectedLabelToEdge('panel-c-edge-0');
   const token=owner.beginBoxImport();
-  const result=api.createBoxTransactionAdapter(owner,owner.getEpoch()).replaceSource(token,
-    {...accepted.box.svgModel,content:'<svg/>'},accepted.box.panelManager);
+  const result=owner.importSvgSketch(token, api.makePopulatedProjectState().box.svgModel);
   assert.equal(result.outcome,'accepted',result.error?.message);
   assert.equal(owner.getPublication().constructionDraft,null);
   assert.equal(owner.getSnapshot().box.connections.TB2,undefined);
-  assert.equal(owner.getSnapshot().box.appliedGeometryInputs,undefined);
-  assert.equal(owner.getSnapshot().box.dependencyDiagnostics,undefined);
+  assert.equal(owner.getSnapshot().box,accepted.box);
+  assert.equal(owner.getBoxScope().box.appliedGeometryInputs,undefined);
   owner.traverse('undo'); assert.equal(owner.getSnapshot(),accepted);
   owner.traverse('redo'); assert.equal(owner.getSnapshot().box.connections.TB2,undefined);
 });

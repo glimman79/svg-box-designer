@@ -56,8 +56,7 @@ export const createProjectOwner = (initial?: InitialProject) => {
     return () => { listeners.delete(listener); };
   };
 
-  // Narrow import guard, not the future global pending-action protocol. Drawing
-  // edits are independent; any newer BOX publication invalidates an in-flight read.
+  // A read is tied to both legacy BOX data and the current Sketch sources.
   const beginBoxImport = () => ({ owner: importOwner, sequence: ++importSequence, revision: boxRevision });
   type ImportToken = ReturnType<typeof beginBoxImport>;
   const isCurrentBoxImport = (token: ImportToken) => token.owner === importOwner && token.sequence === importSequence && token.revision === boxRevision;
@@ -67,7 +66,7 @@ export const createProjectOwner = (initial?: InitialProject) => {
   const publishFrame = (expected: ProjectStateSource, next: ProjectStateSource, install: () => void) => {
     if (expected !== committed) return false;
     freeze(next);
-    if (next.box !== committed.box) boxRevision++;
+    if (next.box !== committed.box || next.boxSources !== committed.boxSources) boxRevision++;
     committed = next;
     install();
     [...listeners].forEach(listener => listener());

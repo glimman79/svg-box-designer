@@ -10,7 +10,9 @@
 
 - **December 1, merged #659.** All six user browser checks passed on 2026-12-01 at `b1f17358316b0a6f0ca0c8868eaaa6a77186ddfc`. Each TB/W/S session owns its fixed A/B membership and shared settings after OK. History restores group-specific hover and selection, including attributable geometry and labels, shared edits, and whole-operation deletion. [PR #659](https://github.com/glimman79/svg-box-designer/pull/659) · [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 
-The follow-up restores whole-Sketch History hover in both workspaces and working-source canvas hover in BOX Select. User browser acceptance is pending. The user also approved making BOX SVG import create a persistent Drawing Sketch. Design and implementation remain planned. [Roadmap](ROADMAP.md#current-box-and-drawing-work)
+- **December 1, merged #660.** Whole-Sketch History hover works in Drawing and BOX. BOX Select also highlights the working Sketch on the canvas. All four user browser checks passed on 2026-12-01 at `365ab7f1b5ae33a62fb590b3bf7165a86e7b0690`. [PR #660](https://github.com/glimman79/svg-box-designer/pull/660)
+
+**Implemented and automatically tested, pending user browser acceptance.** BOX import adds one finished Drawing Sketch and one permanent History entry. The accepted frame includes the selected derived BOX source and preserves earlier Sketch and legacy SVG sources. BOX wheel and button zoom-out use Drawing’s model-space caps. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
 
 ## Historical user acceptance findings after merged PR #649 (2026-11-25)
 
