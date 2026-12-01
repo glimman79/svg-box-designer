@@ -2462,6 +2462,7 @@ button:disabled {
 .drawing-reference-sketch > *, .box-reference-members > * { vector-effect: non-scaling-stroke; }
 
 .drawing-reference-sketch[data-highlighted] { stroke: #124756 !important; stroke-width: 3.2; }
+.drawing-sketch-geometry[data-highlighted] > .drawing-geometry-entity { stroke: #124756; stroke-width: 3.2; }
 .sketch-hover-label { pointer-events: none; }
 .box-source-selector { display: grid; gap: .45rem; }
 .box-source-selector select { max-width: 100%; }

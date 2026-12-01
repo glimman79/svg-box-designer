@@ -486,6 +486,11 @@ function ProjectWorkspace({ projectOwner, position }: {
   const [isProfileOffsetProfileSelectionActive, setIsProfileOffsetProfileSelectionActive] = useState(false);
   const [hoveredProfileOffsetProfileId, setHoveredProfileOffsetProfileId] = useState<ProfileOffsetSelectionTargetId | null>(null);
 
+  useLayoutEffect(() => {
+    setHistoryHover(null);
+    setHoverSources(current => current.length ? [] : current);
+  }, [renderEpoch, activeTool, importLock.isImporting, isClearDialogOpen, isPanelManagerModalOpen, isProfileOffsetProfileSelectionActive]);
+
   const availableLabels = useMemo(() => Object.keys(connections), [connections]);
   const selectedLabelId = displayConnectionId;
   const selectedConnection = displayConnectionId ? connections[displayConnectionId] ?? null : null;
@@ -1273,12 +1278,14 @@ function ProjectWorkspace({ projectOwner, position }: {
   }, [activeWorkspace, hasBoxContent]);
 
   useCadWheelCapture(svgRef, (event) => {
+    setHoverSources(current => current.length ? [] : current);
     const center = getSvgPointFromClient(event.clientX, event.clientY);
     zoomCanvas(Math.exp(-event.deltaY * wheelZoomSensitivity), center);
   });
 
   const { isPanning: isCanvasPanning, panHandlers: canvasPanHandlers, cancelPan: cancelCanvasPan } = useCadPanGesture({
     viewportRef: svgRef,
+    onPanStart: () => setHoverSources([]),
     onPan: ({ dx, dy }) => {
       cameraInitialized.current = true;
       const screenMatrix = svgRef.current?.getScreenCTM();
@@ -1503,10 +1510,13 @@ function ProjectWorkspace({ projectOwner, position }: {
 
   const labelScale = Math.max(canvasViewBox.width / Math.max(canvasViewportSize.width, 1), minZoom);
   const labelEdgeOffset = annotationEdgeOffsetPx * labelScale;
-  const hoveredEntry = historyHover?.epoch === renderEpoch && activeWorkspace === 'construction'
-    ? project.chronology?.find(entry => entry.id === historyHover.id && entry.kind !== 'sketch') : undefined;
-  const hoverTarget = hoveredEntry && hoveredEntry.kind !== 'sketch' ? historyConstructionTarget(hoveredEntry) : null;
-  const presentationTarget = hoverTarget ?? draft ?? (inspected && historyConstructionTarget(inspected));
+  const hoveredEntry = historyHover?.epoch === renderEpoch
+    ? project.chronology?.find(entry => entry.id === historyHover.id) : undefined;
+  const hoveredSketchOperationId = hoveredEntry?.kind === 'sketch' ? hoveredEntry.sourceId : undefined;
+  const hoverTarget = activeWorkspace === 'construction' && hoveredEntry && hoveredEntry.kind !== 'sketch'
+    ? historyConstructionTarget(hoveredEntry) : null;
+  const presentationTarget = hoveredSketchOperationId ? null : hoverTarget ?? draft ?? (inspected && historyConstructionTarget(inspected));
+  const showEdgeSelection = !hoveredSketchOperationId && !hoverTarget;
   const presentationSourceId = hoverTarget && hoveredEntry ? hoveredEntry.sourceId : sourceId;
   const referenceGeometry = useMemo(() => {
     const sources = activeWorkspace === 'construction' && boxSources
@@ -1717,6 +1727,7 @@ function ProjectWorkspace({ projectOwner, position }: {
       {errorMessage && <div className="notice">{errorMessage}</div>}
 
       <DrawingWorkspace editingSketchId={editingSketchId}
+        hoveredSketchOperationId={activeWorkspace === 'drawing' ? hoveredSketchOperationId : undefined}
         definitions={sketchDefinitions} onNewSketch={() => projectOwner.newSketch()} onOpenSketch={openSketchOperation}
         onFinishSketch={() => {
           drawingInteraction.current?.leaveWorkspace();
@@ -2025,7 +2036,7 @@ function ProjectWorkspace({ projectOwner, position }: {
             </div>
             {boxSources && <div className="box-source-indicator" role="status">{working ? 'Working on ' + sourceName : 'Panel Manager review'}
               {needsGeometryApply && working && ' · Apply geometry before export'}</div>}
-            {hoverSources.length > 0 && <div className="box-hover-label" role="tooltip">{hoverSources.map(sourceLabel).join(' · ')}</div>}
+            {!hoveredEntry && hoverSources.length > 0 && <div className="box-hover-label" role="tooltip">{hoverSources.map(sourceLabel).join(' · ')}</div>}
             {sourceChoices.length > 1 && <div className="sketch-overlap-choices panel" role="group" aria-label="Choose a BOX source">
               {sourceChoices.map(id => <button key={id} type="button" onClick={() => inspectSource(id)}>{sourceLabel(id)}</button>)}
             </div>}
@@ -2053,9 +2064,12 @@ function ProjectWorkspace({ projectOwner, position }: {
               onPointerLeave={() => setHoverSources([])}
               onPointerMove={event => {
                 if (canvasPanHandlers.onPointerMove(event) || !boxSources || event.buttons) return;
-                const edge = (event.target as Element).closest('.edge-hitbox,.profile-offset-profile-hitbox');
-                const hits = edge && hasContextualGeometryActions ? [] : sourceHits(event.clientX, event.clientY);
-                const hovered = hits.filter(id => !working || id !== sourceId);
+                const target = event.target as Element;
+                const toolHit = target.closest('.profile-offset-profile-hitbox')
+                  || (hasContextualGeometryActions && target.closest('.edge-hitbox'));
+                const hits = toolHit ? [] : sourceHits(event.clientX, event.clientY);
+                const hovered = hits.filter(id => !working || id !== sourceId
+                  || (id !== IMPORTED_SOURCE && activeTool === 'select'));
                 setHoverSources(current => current.length === hovered.length && current.every((id, i) => id === hovered[i]) ? current : hovered);
               }}
               onPointerUp={canvasPanHandlers.onPointerUp}
@@ -2074,7 +2088,8 @@ function ProjectWorkspace({ projectOwner, position }: {
                   working={working && sourceId === definition.operation.id}
                   preview={working && sourceId === definition.operation.id ? kerfCompensatedAppliedPreview
                     : referenceGeometry.get(definition.operation.id)?.preview}
-                  highlighted={hoverSources.includes(definition.operation.id)} />)}
+                  highlighted={hoveredEntry ? definition.operation.id === hoveredSketchOperationId
+                    : hoverSources.includes(definition.operation.id)} />)}
               </>}
               {isProfileOffsetProfileSelectionActive && (
                 <g className="profile-offset-profile-underlays" aria-hidden="true">
@@ -2114,14 +2129,14 @@ function ProjectWorkspace({ projectOwner, position }: {
                   const assignment = presentationSourceId === sourceId ? displayEdgeAssignments[edge.id] : undefined;
                   const labels = getEdgeAssignmentDisplayLabels(assignment);
                   const label = labels[0];
-                  const selected = !hoverTarget && selectedEdgeId === edge.id;
+                  const selected = showEdgeSelection && selectedEdgeId === edge.id;
                   const panelId = panelIdByEdgeId.get(edge.id);
                   const generatedRelationship = panelId
                     ? relationshipState.bySource.get(sourceEdgeRelationshipKey(panelId, edge.id))
                     : undefined;
                   // Selection styling policy remains unchanged: an applied replacement hides the authoring overlay.
                   // References are deliberately independent and never masquerade as replacement ownership.
-                  const showHighlight = ((!hoverTarget && !acceptedMembership && label) || selected) && !generatedRelationship?.replacementOwner;
+                  const showHighlight = ((showEdgeSelection && !acceptedMembership && label) || selected) && !generatedRelationship?.replacementOwner;
 
                   return (
                     <g key={edge.id}>
@@ -2182,7 +2197,7 @@ function ProjectWorkspace({ projectOwner, position }: {
       <SharedHistoryRegion
         workspace={activeWorkspace} definitions={sketchDefinitions} editingSketchId={editingSketchId} onOpenSketch={openSketchOperation}
         chronology={project.chronology!} onOpenBox={openBoxEntry} selectedBoxEntry={(deletableEntry ?? selectedBoxEntry)?.id}
-        onHoverBox={id => setHistoryHover(id ? { id, epoch: renderEpoch } : null)}
+        onHoverOperation={id => setHistoryHover(id ? { id, epoch: renderEpoch } : null)}
         sources={project.boxSources} imported={project.box} inspectedEntryId={inspectedEntryId}
       />
     </main>

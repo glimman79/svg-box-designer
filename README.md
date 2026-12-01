@@ -106,7 +106,7 @@ The repository also has focused `test:*` and `diagnose:*` scripts. Run the relev
 
 Automatic evaluation on OK was merged in #658 and accepted on 2026-12-01 after six user browser checks. [PR #658](https://github.com/glimman79/svg-box-designer/pull/658)
 
-The approved group ownership and History update awaits user browser acceptance. Click a group to inspect its pairs and edit shared settings. Hover its History entry to see its annotations and generated contributions. Delete acts on the entire selected group. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
+Group ownership and History selection merged in #659. The user accepted all six browser checks on 2026-12-01. Click a group to inspect its pairs and edit shared settings. Hover its History entry to see its annotations and generated contributions. Delete acts on the entire selected group. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 
 Imported SVG parsing supports common straight-edged SVG primitives and straight path commands. The construction pipeline, rather than connection labels alone, owns generated finger-joint/Wall/Slot output.
 

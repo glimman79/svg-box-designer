@@ -8,7 +8,9 @@
 - **November 30, merged #657.** The user browser-tested and accepted the shared TB/W/S lifecycle. New groups, standalone connections and reopened History operations use one source-bound owner draft. Apply previews, OK is the acceptance boundary, and Cancel or Escape discards the draft with exact Redo preservation. [PR #657](https://github.com/glimman79/svg-box-designer/pull/657)
 - **December 1, merged #658.** All six user browser checks passed on 2026-12-01 at `89f5e46326301d055936346ba42fda764cc26dee`. OK evaluates the latest TB/W/S authoring and accepts matching geometry with its definitions in one transition. Apply remains optional preview. [PR #658](https://github.com/glimman79/svg-box-designer/pull/658)
 
-The user approved restoring group ownership and group-specific History presentation for TB/W/S. The change awaits user browser acceptance. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
+- **December 1, merged #659.** All six user browser checks passed on 2026-12-01 at `b1f17358316b0a6f0ca0c8868eaaa6a77186ddfc`. Each TB/W/S session owns its fixed A/B membership and shared settings after OK. History restores group-specific hover and selection, including attributable geometry and labels, shared edits, and whole-operation deletion. [PR #659](https://github.com/glimman79/svg-box-designer/pull/659) · [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
+
+The follow-up restores whole-Sketch History hover in both workspaces and working-source canvas hover in BOX Select. User browser acceptance is pending. The user also approved making BOX SVG import create a persistent Drawing Sketch. Design and implementation remain planned. [Roadmap](ROADMAP.md#current-box-and-drawing-work)
 
 ## Historical user acceptance findings after merged PR #649 (2026-11-25)
 

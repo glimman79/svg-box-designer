@@ -44,7 +44,7 @@ The accepted #657 owner holds one source-bound `ConstructionDraft` alongside the
 
 The user accepted #658 on 2026-12-01 after all six browser checks passed. OK finalizes membership and removes unused trailing placeholders before using the same strict evaluation as Apply. The adapter submits the definitions, matching geometry, applied inputs and manufacturing settings together. Rejected evaluation preserves the current draft and preview. Drawing regeneration continues to evaluate compatible batches from the previously applied inputs. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 
-The approved group contract awaits user browser acceptance. The source group owns the ordered member list and propagates explicit shared parameter edits to the stored member definitions. The owner fixes accepted membership and claims. Deletion prepares remaining output from the accepted frame and removes the group and its chronology reference in the same publication. The canvas resolves the History lifetime, source, operation, and member identities before projecting composed segments and generated slot features. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
+Merged #659 passed all six user browser checks on 2026-12-01. The source group owns the ordered member list and propagates explicit shared parameter edits to the stored member definitions. The owner fixes accepted membership and claims. Deletion prepares remaining output from the accepted frame and removes the group and its chronology reference in the same publication. The canvas resolves the History lifetime, source, operation, and member identities before projecting composed segments and generated slot features. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 
 ## Stage C PR 5 BOX publication boundary
 
@@ -136,8 +136,10 @@ capability, not the limit of the new modeling direction.
 
 The future project boundary must distinguish authored 2D sources, 3D-derived geometry,
 and downstream manufacturing geometry, with stable references and provenance. Drawing
-transfer into BOX must respect the existing pipeline below. SVG import through Open
-always targets BOX, while native Open Project restores the whole editable project.
+transfer into BOX must respect the existing pipeline below. Current SVG import writes
+the independent BOX source. The planned BOX import creates a Drawing Sketch and derives
+its BOX source through that pipeline. Native Open Project restores the whole editable
+project. [Planned import requirements](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#planned-unified-svg-to-sketch-import)
 
 The separate history systems and dependency boundary require technical design:
 
