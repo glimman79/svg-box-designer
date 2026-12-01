@@ -49,8 +49,9 @@ export const authorWallEdge = (model: SvgDocumentModel, assignments: EdgeAssignm
   const candidate = following(connectionId)!;
   const nextId = connections[candidate] && !group.connectionIds.includes(candidate)
     ? getNextConnectionLabel('W', Object.keys(connections)) : candidate;
-  const nextConnections = connections[nextId] ? connections : {
-    ...connections, [nextId]: createWall(nextId),
+  const previous = connections[connectionId];
+  const nextConnections = connections[nextId] || previous?.prefix !== 'W' ? connections : {
+    ...connections, [nextId]: { id: nextId, prefix: 'W' as const, properties: { ...previous.properties } },
   };
   return {
     assignments: nextAssignments,

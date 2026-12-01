@@ -33,6 +33,7 @@ function harness(initial=api.makePopulatedProjectState()) {
     formatAuthorityBlockingDecision:(_,d)=>d.reason,
   });
   for(const key of Object.keys(initial.box)) {
+    if (key in api) continue;
     Object.defineProperty(context,key,{get:()=>projectOwner.getBoxScope().box[key],configurable:true});
   }
   Object.defineProperty(context,'renderEpoch',{get:()=>projectOwner.getEpoch()});
@@ -40,7 +41,7 @@ function harness(initial=api.makePopulatedProjectState()) {
   Object.defineProperty(context,'generatedGeometryItems',{get:()=>context.generatedGeometrySnapshot.generatedGeometry});
   Object.defineProperty(context,'undoStack',{get:()=>projectOwner.getHistory().undo});
   Object.defineProperty(context,'redoStack',{get:()=>projectOwner.getHistory().redo});
-  for(const key of ['inspectedEntryId','errorMessage','activeTool','canvasViewBox','activePanelId','activeHoleId','isPanelManagerModalOpen','expandedTBGroups','expandedSGroups','isClearDialogOpen','hoverSources','sourceChoices','isProfileOffsetProfileSelectionActive','hoveredProfileOffsetProfileId','activeWorkspace']) {
+  for(const key of ['inspectedEntryId','historyHover','errorMessage','activeTool','canvasViewBox','activePanelId','activeHoleId','isPanelManagerModalOpen','expandedTBGroups','expandedSGroups','isClearDialogOpen','hoverSources','sourceChoices','isProfileOffsetProfileSelectionActive','hoveredProfileOffsetProfileId','activeWorkspace']) {
     Object.defineProperty(context,key,{get:()=>state[key],configurable:true});
     context[`set${key[0].toUpperCase()+key.slice(1)}`]=change=>{
       state[key]=typeof change==='function'?change(state[key]):change;
@@ -48,7 +49,7 @@ function harness(initial=api.makePopulatedProjectState()) {
   }
   context.parseViewBox=()=>({x:0,y:0,width:100,height:100});
   for(const name of ['getNextWorkflowGroupOrderIndex','reportBoxResult','closeBoxTool','recalculateBoxConnections','selectAppliedSnapshot','acceptDefaultPanelThickness','openManufacturing','toggleProfileOffsetProfile','haveProjectSettingsChanged','invalidateInteractions','traverse','updateProjectSettings','updatePanelThickness','applyPanelManager','prepareAppliedGeometry','applyPanelPaths','selectConnectionForDisplayAndAssignment','commitConstruction','startGroup','finishGroup','handleToolClick','getNextLabel',
-    'cloneDefaultProperties','createConnectionDefinition','createLabel','assignSelectedLabelToEdge','clearEdgeLabel','updateAssignedRole','updateConnectionProperties','handleImport']) context[name]=production(name,context);
+    'createLabel','assignSelectedLabelToEdge','clearEdgeLabel','updateAssignedRole','updateConnectionProperties','handleImport']) context[name]=production(name,context);
   context.selectConnection = id => {
     context.setActiveTool(projectOwner.getBoxScope().box.connections[id]?.prefix ?? 'TB');
     context.selectConnectionForDisplayAndAssignment(id);

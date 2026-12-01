@@ -6,16 +6,17 @@
 - **November 27, merged #655.** The user confirmed the Drawing-to-BOX mismatch and recovery behavior. A supported coordinate edit preserves Panel Manager approval. When a connection fails, its definition and History identity survive with a diagnostic, and compatible output remains available on the canvas. Repair can regenerate the blocked output from the accepted input. [PR #655](https://github.com/glimman79/svg-box-designer/pull/655)
 - **November 27, merged #656.** The user confirmed mixed TB and Wall construction and export. The fix preserved terminal-run lineage when mixed panel composition clipped a run at a corner. The composition bug predated #655. [PR #656](https://github.com/glimman79/svg-box-designer/pull/656)
 - **November 30, merged #657.** The user browser-tested and accepted the shared TB/W/S lifecycle. New groups, standalone connections and reopened History operations use one source-bound owner draft. Apply previews, OK is the acceptance boundary, and Cancel or Escape discards the draft with exact Redo preservation. [PR #657](https://github.com/glimman79/svg-box-designer/pull/657)
+- **December 1, merged #658.** All six user browser checks passed on 2026-12-01 at `89f5e46326301d055936346ba42fda764cc26dee`. OK evaluates the latest TB/W/S authoring and accepts matching geometry with its definitions in one transition. Apply remains optional preview. [PR #658](https://github.com/glimman79/svg-box-designer/pull/658)
 
-GitHub `main` was verified directly on November 30 at `bcdf200bd12c4277819548fa0e2202d5c4dc0180`. The user then approved automatic evaluation of the latest geometry on OK. This PR implements and tests that decision. Review and user browser acceptance are pending. [Approved OK contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md#automatic-apply-on-ok)
+The user approved restoring group ownership and group-specific History presentation for TB/W/S. The change awaits user browser acceptance. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 
 ## Historical user acceptance findings after merged PR #649 (2026-11-25)
 
 The user tested the global History/canvas corrections. Source hover, direct Sketch activation, interleaved entry order, and persistent zoom/pan behaved as requested. Further testing uncovered that TB1/TB2 created during one TB authoring session appear as separate top-level History entries; reopening a completed TB session does not expose OK; and a Driving Dimension change to an existing Sketch invalidates Panel Manager broadly and hides existing TB/W output rather than recomputing compatible panel/edge relationships.
 
-**APPROVED REQUIREMENT — NOT YET IMPLEMENTED**
+**Approved requirements at that checkpoint.**
 
-The user also approved a consistent Escape-to-cancel-tool/selection contract, red error markers with codes on failed dependent History operations, and warnings for incomplete panel candidates in Panel Manager. These are **decisions and observed gaps, not implemented fixes**. Plan two focused PR slices; do not use Codex for an unnecessary full-architecture rediscovery. [UI contract](docs/GLOBAL_WORKSPACE_UI_SPECIFICATION.md#approved-correction-target--history-groups-diagnostics-ok-and-escape-2026-11-25) · [Dependency contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#approved-update-target--sketch-to-box-dependency-continuity-and-panel-manager-diagnostics-2026-11-25).
+The user also approved a consistent Escape-to-cancel-tool/selection contract, red error markers with codes on failed dependent History operations, and warnings for incomplete panel candidates in Panel Manager. Subsequent accepted fixes and remaining warnings are tracked in the checkpoint above and the roadmap. [UI contract](docs/GLOBAL_WORKSPACE_UI_SPECIFICATION.md#approved-correction-target--history-groups-diagnostics-ok-and-escape-2026-11-25) · [Dependency contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#approved-update-target--sketch-to-box-dependency-continuity-and-panel-manager-diagnostics-2026-11-25).
 
 ## Stage C.2 PR 5 — Corrections after acceptance of #648
 

@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react';
-import { currentBoxGeometrySnapshot, isSourceApproved, sourceStatus } from './boxSources';
+import { isSourceApproved, sourceStatus } from './boxSources';
 import type { SketchDefinition } from './constructionOperations';
 import { buildFinalGeometry } from './finalGeometry';
 import { processManufacturingGeometry } from './manufacturingCompensation';
@@ -14,29 +14,23 @@ export function previewContours(final: ReturnType<typeof buildFinalGeometry>, se
     settings.profileOffsetMm, settings.selectedProfileOffsetIds, settings.tapClearanceMm);
 }
 
-export const BoxSketchLayer = memo(function BoxSketchLayer({ definition, box, activePreview, highlighted }: {
-  definition: SketchDefinition; box: BoxStateSource; activePreview?: ManufacturingGeometry; highlighted: boolean;
+export const BoxSketchLayer = memo(function BoxSketchLayer({ definition, box, preview, working, highlighted }: {
+  definition: SketchDefinition; box: BoxStateSource; preview?: ManufacturingGeometry; working: boolean; highlighted: boolean;
 }) {
   const { sketch, operation } = definition;
-  const { svgModel, projectSettings } = box;
+  const { svgModel } = box;
   const approved = isSourceApproved(box);
-  const currentGeometry = currentBoxGeometrySnapshot(box);
-  const preview = useMemo(() => {
-    if (!approved) return undefined;
-    return activePreview ?? previewContours(buildFinalGeometry(svgModel,
-      currentGeometry ?? []), projectSettings);
-  }, [approved, activePreview, svgModel, currentGeometry, projectSettings]);
   const panelLines = useMemo(() => new Set(svgModel.edges.map(edge => edge.drawingEntityId)), [svgModel]);
   const panelHitPath = useMemo(() => preview ? preview.contours.map(c => c.pathD).join(' ')
     : svgModel.panels.flatMap(p => [p.outerContour, ...p.innerContours].map(pointsToClosedPathD)).join(' '), [preview, svgModel]);
   // Open or unsupported members remain visible alongside the accepted contours.
   const excluded = approved ? panelLines : undefined;
   return <g className="box-reference" data-source-id={operation.id} data-status={sourceStatus(box)}
-    data-highlighted={highlighted || undefined} data-working={!!activePreview || undefined}
+    data-highlighted={highlighted || undefined} data-working={working || undefined}
     color={approved ? neutralSketchColor(operation) : '#b9bfc5'}>
     <title>{sketch.name} · {sourceStatus(box)}</title>
     <ReferenceSketch inBox sketch={sketch} excludeIds={excluded} />
-    {preview && <g className={activePreview ? 'final-contour-kerf-layer' : 'box-reference-contours'}>
+    {preview && <g className={working ? 'final-contour-kerf-layer' : 'box-reference-contours'}>
       {preview.contours.map(c => <path key={c.id} className={c.kind === 'INNER' ? 'final-slot-path' : 'final-panel-path'} d={c.pathD} />)}
     </g>}
     <g className="box-source-hit" aria-hidden="true">

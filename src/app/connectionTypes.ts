@@ -81,6 +81,8 @@ export type ConnectionDefinition = (
 ) & {
   /** Explicit parameter edits survive cleanup of unassigned group drafts. */
   hasAuthoredParameters?: true;
+  /** A manually requested draft pair must be completed before OK. */
+  explicitlyAdded?: true;
 };
 
 export type ConnectionMap = Record<string, ConnectionDefinition>;

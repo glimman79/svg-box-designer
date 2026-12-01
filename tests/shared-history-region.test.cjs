@@ -2,10 +2,10 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
-const { SharedHistoryRegion } = require('../.test-build/shared-history/SharedHistoryRegion.js');
-const { createEmptySketch } = require('../.test-build/shared-history/drawingTypes.js');
-const { initializeSketchOperations, readSketchDefinitions } = require('../.test-build/shared-history/constructionOperations.js');
-const { neutralSketchColor } = require('../.test-build/shared-history/sketchPresentation.js');
+const { SharedHistoryRegion } = require('../.test-build/shared-history/app/SharedHistoryRegion.js');
+const { createEmptySketch } = require('../.test-build/shared-history/app/drawingTypes.js');
+const { initializeSketchOperations, readSketchDefinitions } = require('../.test-build/shared-history/app/constructionOperations.js');
+const { neutralSketchColor } = require('../.test-build/shared-history/app/sketchPresentation.js');
 
 function fixture(count) {
   const sketchOrder = Array.from({ length: count }, (_, i) => 'sketch-' + (i + 1));
@@ -59,7 +59,7 @@ test('ordered permanent entries are keyed by each lifetime, including beyond the
 });
 
 test('neutral hits resolve finite members, scale the tolerance and return each operation once', () => {
-  const { findSketchOwners } = require('../.test-build/shared-history/sketchPresentation.js');
+  const { findSketchOwners } = require('../.test-build/shared-history/app/sketchPresentation.js');
   const defs = fixture(3);
   const [line, circle, arc] = defs.map(d => d.sketch);
   const points = { c: { id: 'c', x: 0, y: 0 }, a: { id: 'a', x: 40, y: 0 }, b: { id: 'b', x: 0, y: 40 } };

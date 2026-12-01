@@ -238,7 +238,6 @@ test('chronology survives source context, branching, admission, and eviction of 
 
 test('one atomic batch admits completed TB in order and rolls back abandoned child work', () => {
   const {projectOwner:owner,context:c} = harness();
-  c.startGroup('TB'); c.finishGroup('TB'); c.startGroup('S'); c.finishGroup('S');
   const before=owner.getSnapshot(), groupId='batch-tb', id='TB2';
   const result=owner.transact('box','Batch authoring',tx=>{
     tx.nest(child=>{ child.update(frame=>({...frame,box:{...frame.box,data:{...frame.box.data,
@@ -286,12 +285,15 @@ test('per-connection admission keeps the earliest group row across other sources
 test('replacing an imported source and readmitting it never promote untouched group drafts', () => {
   const initial = api.makePopulatedProjectState();
   initial.box = {...api.createInitialBoxState(),svgModel:initial.box.svgModel,panelManager:initial.box.panelManager};
+  // Source replacement preserves individually addressable legacy definitions.
+  initial.box.connections.W1 = { id: 'W1', prefix: 'W', properties: { fingerWidthMm: 10, isFingerWidthManual: true } };
+  initial.box.edgeAssignments[initial.box.svgModel.edges[0].id] = { edgeAssignment: { connectionId: 'W1', edgeRole: 'A' } };
+  initial.box.edgeAssignments[initial.box.svgModel.edges[4].id] = { edgeAssignment: { connectionId: 'W1', edgeRole: 'B' } };
   const {projectOwner:owner,context:c} = harness(initial);
-  c.startGroup('TB'); c.startGroup('W');
-  c.createLabel('W'); c.assignSelectedLabelToEdge(edgeId(0)); c.assignSelectedLabelToEdge(edgeId(4)); c.finishGroup('W');
-  function edgeId(i) { return initial.box.svgModel.edges[i].id; }
+  c.startGroup('TB');
   const before = owner.getSnapshot();
   const [standalone] = before.chronology.filter(e => e.kind==='W');
+  assert.equal(standalone.connectionId, 'W1');
   const adapter = api.createBoxTransactionAdapter(owner);
   const result = adapter.replaceSource(owner.beginBoxImport(),
     {...before.box.svgModel,content:'<svg/>'},api.createInitialBoxState().panelManager);
@@ -395,6 +397,12 @@ test('a failed TB relationship regenerates the valid neighbor on the current sha
   c.applyPanelPaths();
   assert.match(c.errorMessage,/TB2 has incompatible source edge lengths/);
   assert.equal(owner.getSnapshot(),partial);
+  const tape = owner.getHistory();
+  const rejected = c.boxTransactions.deleteConstructionOperation(group[0].id, c.prepareAppliedGeometry);
+  assert.equal(rejected.outcome,'rejected');
+  assert.match(rejected.error.message,/Repair the source or remaining operations.*TB2 has incompatible source edge lengths/);
+  assert.equal(owner.getSnapshot(),partial);
+  assert.equal(owner.getHistory(),tape);
   assert.equal(edit(s=>resizeRectangle(s,'c',100)).outcome,'accepted');
   const repaired = owner.getSnapshot();
   assert.equal(owner.getHistory().undo.length,undoCount+2);
@@ -708,7 +716,7 @@ test('adjacent TB and Wall edges compose on three Drawing panels', () => {
   const upper = polygon(createEmptySketch('one','one'),'a',[[0,0],[100,0],[100,80],[0,80]]);
   const middle = polygon(upper,'b',[[0,110],[100,110],[100,190],[0,190]]);
   const right = polygon(middle,'c',[[130,110],[210,110],[210,190],[130,190]]);
-  const {owner,c,second,current,author,apply,edit} = drawingBoxProject(right);
+  const {owner,c,second,current,apply,edit} = drawingBoxProject(right);
   const sourceEdge = line => current().svgModel.edges.find(edge=>edge.drawingEntityId===line).id;
   for (const [line,thickness] of [['be0',13],['ce0',15]]) {
     const panel = current().svgModel.panels.find(panel=>panel.outerEdgeIds.includes(sourceEdge(line)));
@@ -717,19 +725,18 @@ test('adjacent TB and Wall edges compose on three Drawing panels', () => {
   }
   c.applyPanelManager();
   assert.equal(c.errorMessage,'');
-  const tab = (prefix,id,width) => {
-    c.selectConnectionForDisplayAndAssignment(id);
+  const author = (prefix, id, width, ...lines) => {
+    c.startGroup(prefix);
+    for (const line of lines) c.assignSelectedLabelToEdge(sourceEdge(line));
     c.updateConnectionProperties(id,{prefix,updates:{fingerWidthMm:width,isFingerWidthManual:true}});
     assert.equal(c.errorMessage,'');
+    c.finishGroup(prefix);
+    assert.equal(c.errorMessage,'');
+    apply();
   };
-  author('TB','ae2','be0');
-  tab('TB','TB1',10);
-  apply();
-  author('TB','be1','ce3');
-  tab('TB','TB2',10);
-  apply();
-  author('W','ae1','ce0');
-  tab('W','W1',9);
+  author('TB','TB1',10,'ae2','be0');
+  author('TB','TB2',10,'be1','ce3');
+  author('W','W1',9,'ae1','ce0');
   for (const [line,role] of [['ae1','A'],['ce0','B']]) {
     assert.deepEqual(current().edgeAssignments[sourceEdge(line)].edgeAssignment,{connectionId:'W1',edgeRole:role});
   }

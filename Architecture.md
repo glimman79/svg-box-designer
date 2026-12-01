@@ -12,7 +12,7 @@ The canvas projects each approved Sketch through its own composition snapshot, F
 
 ## Project-owned operation chronology
 
-The project owner appends stable references inside the transaction that creates a Sketch, first approves PM, accepts a TB/W/S group or standalone connection on OK, or records manufacturing settings. Array position gives global creation order. A BOX entry has an opaque lifetime ID, a source operation ID (or the imported SVG authority), and a reference to the group or standalone connection where applicable. Groups own their member lists. New group IDs are opaque and independent of reusable connection labels. Editing a definition preserves its entry. The shared row traverses this array directly in Drawing and BOX. Every global frame captures it. Undoing creation removes the entry and Redo restores the same lifetime and position. Evicting an executable transition leaves the current project's operation references intact.
+The project owner appends stable references inside the transaction that creates a Sketch, first approves PM, accepts a TB/W/S group on OK, or records manufacturing settings. Array position gives global creation order. A BOX entry has an opaque lifetime ID, a source operation ID (or the imported SVG authority), and a reference to the group or standalone connection where applicable. Groups own their member lists. New group IDs are opaque and independent of reusable connection labels. Editing a definition preserves its entry. The shared row traverses this array directly in Drawing and BOX. Every global frame captures it. Undoing creation removes the entry and Redo restores the same lifetime and position. Evicting an executable transition leaves the current project's operation references intact.
 
 On admission of a per-connection timeline, the earliest recorded member of a known group supplies the permanent ID and position. Later members resolve through the same group. Older S data sometimes retained only the latest session. Members with no known group remain individually accessible. An unassigned single active draft without evidence of authoring does not establish a group entry. None of these decisions rewrite assignments or generated output.
 
@@ -42,7 +42,9 @@ The global runtime publishes the active workspace, history position, immutable p
 
 The accepted #657 owner holds one source-bound `ConstructionDraft` alongside the accepted project and global tape. The BOX adapter prepares candidates from that draft, checks the current source and interaction epoch, and publishes accepted data and chronology through the global owner. Draft edits and Apply previews leave the accepted root and both stacks intact.
 
-In this PR, pending user acceptance, OK finalizes membership and removes unused trailing placeholders before using the same strict evaluation as Apply. The adapter submits the definitions, matching geometry, applied inputs and manufacturing settings together. Rejected evaluation preserves the current draft and preview. Drawing regeneration continues to evaluate compatible batches from the previously applied inputs. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
+The user accepted #658 on 2026-12-01 after all six browser checks passed. OK finalizes membership and removes unused trailing placeholders before using the same strict evaluation as Apply. The adapter submits the definitions, matching geometry, applied inputs and manufacturing settings together. Rejected evaluation preserves the current draft and preview. Drawing regeneration continues to evaluate compatible batches from the previously applied inputs. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
+
+The approved group contract awaits user browser acceptance. The source group owns the ordered member list and propagates explicit shared parameter edits to the stored member definitions. The owner fixes accepted membership and claims. Deletion prepares remaining output from the accepted frame and removes the group and its chronology reference in the same publication. The canvas resolves the History lifetime, source, operation, and member identities before projecting composed segments and generated slot features. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 
 ## Stage C PR 5 BOX publication boundary
 
@@ -334,7 +336,7 @@ SVG import or empty BoxDocument
 ## Ownership boundaries
 
 - **Source geometry** remains the reference for authoring relationships. Generated replacements do not silently redefine the imported edge identity.
-- **Workflow generators** own connection semantics and produce generated geometry; UI labels are not manufacturing geometry.
+- **Construction definitions** own group membership and shared settings. Workflow generators evaluate the member relationships and attach provenance to their geometry.
 - **Panel composition** is the sole authority for combining contributors into panel contours. Production uses mixed authority, with same-edge replacement conflicts rejected.
 - **Post-composition reconciliation** repairs generated-profile metadata against composed boundaries before downstream consumption.
 - **FinalGeometry** is the stable boundary consumed by manufacturing, preview, and export. Downstream stages must not reconstruct tool intent from UI state.

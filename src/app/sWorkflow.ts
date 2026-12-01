@@ -54,12 +54,7 @@ export const createStandaloneSConnection = (id: string): SlotConnectionDefinitio
 export const createCopiedSConnection = (id: string, previousConnection: SlotConnectionDefinition): SlotConnectionDefinition => ({
   id,
   prefix: 'S',
-  properties: {
-    ...cloneDefaultSProperties(),
-    slotLengthMm: previousConnection.properties.slotLengthMm,
-    isSlotLengthManual: previousConnection.properties.isSlotLengthManual,
-    slotOffsetMm: previousConnection.properties.slotOffsetMm,
-  },
+  properties: { ...previousConnection.properties },
 });
 
 export const applySlotPropertyUpdates = (

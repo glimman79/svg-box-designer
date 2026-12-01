@@ -26,9 +26,10 @@ const assert = require('node:assert/strict');
         const x = (+line.getAttribute('x1') + +line.getAttribute('x2')) / 2;
         const y = (+line.getAttribute('y1') + +line.getAttribute('y2')) / 2;
         const p = new DOMPoint(x, y).matrixTransform(line.getScreenCTM());
-        return { x:p.x, y:p.y, reachable:document.elementFromPoint(p.x,p.y) === line };
+        const hit = document.elementFromPoint(p.x,p.y);
+        return { x:p.x, y:p.y, reachable:hit === line, hit:hit?.outerHTML.slice(0,200) };
       });
-      assert.ok(point.reachable, `edge ${index} is reachable`);
+      assert.ok(point.reachable, `edge ${index} at (${point.x}, ${point.y}) is covered by ${point.hit}`);
       await page.mouse.click(point.x, point.y);
     };
     async function traverseFinish(prefix) {
@@ -83,6 +84,9 @@ const assert = require('node:assert/strict');
     await page.locator('#compact-slot-offset').fill('3');
     await label('S2',0).click(); assert.equal(await page.locator('#compact-slot-offset').inputValue(),'3');
     await traverseFinish('S');
+    const slotPresentation = page.locator('.construction-group-presentation');
+    assert.deepEqual((await slotPresentation.locator('.edge-label-text').allTextContents()).sort(),['S1-A','S1-B']);
+    assert.ok(await slotPresentation.locator('.construction-group-highlight').count() > 2);
     await button(actions,'OK').click();
     assert.equal(await notice.count(),0,await notice.allTextContents());
     const mixed = await contours(); assert.match(mixed,/<path/); assert.notEqual(mixed,imported);
@@ -107,12 +111,86 @@ const assert = require('node:assert/strict');
     await button(modules,'Box / Construction').click();
     const later=history.getByRole('button',{name:'S Group 2',exact:true});
     await later.click(); assert.ok(await label('S2',2).isVisible()); assert.equal(await contours(),laterMixed);
-    const sourceRow = overlay.locator('.calculated-edge-list li').filter({has:page.getByText('edge-1',{exact:true})});
-    await button(sourceRow,'Remove').click();
-    assert.ok(await label('S2',1).isVisible());
+    assert.equal(await button(overlay,'Remove').count(),0);
+    assert.equal(await button(overlay,'Add pair').count(),0);
+    assert.equal(await overlay.getByLabel('Role',{exact:true}).count(),0);
+    assert.ok(await button(overlay,'Delete group').isVisible());
     await revisit('TB'); assert.ok(await label('TB1',2).isVisible());
     await later.click(); assert.ok(await label('S2',2).isVisible());
+    // Start a fresh imported source to test groups that share panels.
+    await page.reload();
+    await page.getByLabel('Import SVG into BOX / Construction',{exact:true}).setInputFiles({
+      name:'four-panels.svg', mimeType:'image/svg+xml',
+      buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 270 250">'
+        + [[5,20],[140,20],[5,140],[140,140]].map(([x,y]) => `<rect x="${x}" y="${y}" width="120" height="80"/>`).join('') + '</svg>'),
+    });
+    await button(page.getByRole('dialog'), 'OK').click();
+    await button(overlay,'Accept default thickness').click(); await button(actions,'Apply').click(); await button(actions,'OK').click();
+    await button(page,'Fit').click();
+    await tool('TB'); await edge(0); await edge(4);
+    await tab.fill('10');
+    await button(overlay,'Add pair').click(); assert.equal(await tab.inputValue(),'10');
+    await edge(8); await edge(12); await edge(2); await edge(6);
+    await button(actions,'OK').click();
+    assert.deepEqual(await notice.allTextContents(),[]);
+    const first = history.getByRole('button',{name:'TB Group 1',exact:true});
+    const second = history.getByRole('button',{name:'TB Group 2',exact:true});
+    const groupPresentation = page.locator('.construction-group-presentation');
+    const historyId = locator => locator.getAttribute('data-operation-id');
+    const displayedGroup = () => groupPresentation.getAttribute('data-history-operation-id');
+    const visibleLabels = () => groupPresentation.locator('.edge-label-text').allTextContents();
+    const overlayPaths = () => groupPresentation.locator('.construction-group-highlight').evaluateAll(nodes =>
+      nodes.map(node => ({ id: node.parentElement.dataset.historyOperationId, d: node.getAttribute('d') })));
+    await tool('TB'); await edge(9); await edge(15); await tab.fill('15');
+    await button(actions,'OK').click();
+    assert.deepEqual(await notice.allTextContents(),[]);
+    const acceptedContours = await contours();
+    const acceptedIds = await history.locator('[data-operation-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.operationId));
+    await first.hover(); assert.equal(await displayedGroup(),await historyId(first));
+    const firstLabels = (await visibleLabels()).sort();
+    assert.equal(firstLabels.length,6); assert.equal(new Set(firstLabels).size,6);
+    const firstPaths = await overlayPaths(); assert.equal(firstPaths.length,4);
+    await second.hover(); assert.equal(await displayedGroup(),await historyId(second));
+    const secondLabels = await visibleLabels(); assert.equal(secondLabels.length,2);
+    assert.ok(secondLabels.every(name => !firstLabels.includes(name)));
+    const secondPaths = await overlayPaths(); assert.equal(secondPaths.length,2);
+    assert.ok(secondPaths.every(path => firstPaths.every(other => other.d !== path.d)));
+    await page.mouse.move(0,0); assert.equal(await groupPresentation.count(),0);
+    assert.equal(await contours(),acceptedContours);
+    assert.deepEqual(await history.locator('[data-operation-id]').evaluateAll(nodes=>nodes.map(node=>node.dataset.operationId)),acceptedIds);
+
+    await first.click(); assert.equal(await tab.inputValue(),'10');
+    const firstMembers = rows.getByRole('button',{name:/^TB\d+ 2 edges$/});
+    assert.equal(await firstMembers.count(),3);
+    await tab.fill('12');
+    for (const member of await firstMembers.all()) {
+      await member.click(); assert.equal(await tab.inputValue(),'12');
+    }
+    await button(actions,'OK').click();
+    const beforeDelete = await contours();
+    assert.notEqual(beforeDelete,acceptedContours);
+    await second.click(); assert.equal(await tab.inputValue(),'15'); await button(actions,'OK').click();
+    assert.equal(await contours(),beforeDelete);
+
+    const survivingGroupId = await historyId(second);
+    await first.click(); await tab.fill('17'); await button(actions,'Apply').click();
+    assert.notEqual(await contours(),beforeDelete);
+    page.once('dialog',dialog=>dialog.dismiss());
+    await button(overlay,'Delete group').click();
+    assert.equal(await tab.inputValue(),'17');
+    page.once('dialog',dialog=>dialog.accept());
+    await button(overlay,'Delete group').click();
+    assert.equal(await history.locator(`[data-operation-id="${acceptedIds.at(-2)}"]`).count(),0);
+    assert.equal(await history.locator(`[data-operation-id="${survivingGroupId}"]`).count(),1);
+    const remaining = await contours();
+    assert.notEqual(remaining,beforeDelete);
+    await undo.click(); assert.equal(await contours(),beforeDelete);
+    assert.equal(await historyId(first),acceptedIds.at(-2));
+    await redo.click();
+    assert.equal(await history.locator(`[data-operation-id="${acceptedIds.at(-2)}"]`).count(),0);
+    assert.equal(await contours(),remaining);
+    assert.equal(await groupPresentation.count(),0);
     assert.deepEqual(errors,[]);
-    console.log('PASS mounted TB/W/S start, continuation, properties, role rejection, cleanup and global traversal; mixed OK and incomplete-S rejection; cross-module Redo');
+    console.log('PASS mounted TB/W/S start, continuation, properties, role rejection, cleanup and global traversal; mixed OK and incomplete-S rejection; cross-module Redo, scoped hover, shared edits, and atomic group delete');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

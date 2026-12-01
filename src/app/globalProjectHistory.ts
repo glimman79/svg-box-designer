@@ -1,4 +1,5 @@
-import { connectionGroups, type GroupTool } from './connectionGroups';
+import { validateConstructionDraft } from './constructionSession';
+import { constructionMembers, connectionGroups, type ConstructionTarget, type GroupTool } from './connectionGroups';
 import { reconcileChronology } from './operationChronology';
 import { createProjectHistory, recordWorkspaceNavigation, redoProjectHistory, transactProjectHistory, undoProjectHistory,
   type ProjectHistory, type ProjectTransaction, type ProjectTransactionAction,
@@ -192,7 +193,7 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
     });
   }
 
-  function stageConstructionDraft(label: string, action: ProjectTransactionAction, admit = () => true, begin?: GroupTool): GlobalEditResult {
+  function stageConstructionDraft(label: string, action: ProjectTransactionAction, admit = () => true, begin?: GroupTool, requested?: ConstructionTarget): GlobalEditResult {
     if (staging) {
       staging.nest(() => 'reject');
       return { outcome: 'rejected' };
@@ -221,9 +222,12 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
         const id = scope.box.displayConnectionId;
         if (!id || scope.box.connections[id]?.prefix !== begin) return { outcome: 'rejected' };
         const group = connectionGroups(scope.box, begin).find(g => g.connectionIds.includes(id));
-        target = { tool: begin, sourceId: scope.id, frame: result.frame, ...(group ? { groupId: group.groupId } : { connectionId: id }) };
+        if (requested && (requested.tool !== begin || !constructionMembers(scope.box, requested).includes(id))) return { outcome: 'rejected' };
+        const reference = requested ?? (group ? { groupId: group.groupId } : { connectionId: id });
+        target = { tool: begin, sourceId: scope.id, frame: result.frame, ...reference };
       }
       if (!target || target.sourceId !== scope.id) return { outcome: 'rejected' };
+      validateConstructionDraft(acceptedScope.box, scope.box, target);
       Object.freeze(candidate.box);
       Object.freeze(candidate);
     } catch (error) { return { outcome: 'rejected', error }; }
@@ -240,7 +244,12 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
     if (!draft || (admit && !admit())) return { outcome: 'rejected' as const };
     // The adapter prepares the final source from the draft and installs it once.
     // Chronology therefore sees only the complete accepted definition.
-    const result = commit('box', label, action, admit);
+    const result = commit('box', label, tx => {
+      const outcome = action(tx);
+      if (outcome === 'accept') validateConstructionDraft(getBoxScope(publication.project).box,
+        getBoxScope(project(tx.getCandidate())).box, draft, true);
+      return outcome;
+    }, admit);
     if (result.outcome === 'noop' && publication.constructionDraft === draft) cancelConstructionDraft();
     return result;
   }
@@ -366,7 +375,10 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
     getPublication: () => publication,
     drawingDocumentRef: { get current() { return owner.getSnapshot().drawingDocument; } },
     getEpoch: () => publication.epoch, getAttempt, isCurrent, transact, navigate, newSketch, openSketch, openSketchOperation, finishSketch, traverse, clearProject, setBoxContext, selectBoxSource, getBoxScope: currentBoxScope,
-    beginConstructionDraft: (tool: GroupTool, action: ProjectTransactionAction, admit?: () => boolean) => stageConstructionDraft('Open ' + tool, action, admit, tool),
+    beginConstructionDraft: (tool: GroupTool, action: ProjectTransactionAction, admit?: () => boolean, target?: ConstructionTarget) =>
+      stageConstructionDraft('Open ' + tool, action, admit, tool, target),
+    commitConstructionDeletion: (action: ProjectTransactionAction, admit: () => boolean) =>
+      commit('box', 'Delete construction operation', action, admit),
     acceptConstructionDraft, cancelConstructionDraft,
     beginBoxImport: () => { cancelConstructionDraft(); return owner.beginBoxImport(); }, isCurrentBoxImport: (token: ReturnType<typeof owner.beginBoxImport>) => publication.activeWorkspace === 'construction' && owner.isCurrentBoxImport(token), invalidateBoxImports: owner.invalidateBoxImports };
 }

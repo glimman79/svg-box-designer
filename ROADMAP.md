@@ -2,16 +2,16 @@
 
 ## Current BOX and Drawing work
 
-**Accepted.** Narrow Stage E.1 isolates failures during regeneration of compatible closed Line panels. Affected operations keep their History identities and diagnostics, while unrelated sources and compatible output remain visible. Mixed TB/W/S composition and the shared construction draft lifecycle are accepted through #657. Broader Stage E and History UI work remain open. [Dependency contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#approved-update-target--sketch-to-box-dependency-continuity-and-panel-manager-diagnostics-2026-11-25) · [Checkpoint history](PROJECT_HISTORY.md#box-lifecycle-and-drawing-dependency-checkpoint--november-2026)
+**Accepted.** Narrow Stage E.1 isolates failures during regeneration of compatible closed Line panels. Affected operations keep their History identities and diagnostics, while unrelated sources and compatible output remain visible. Mixed TB/W/S composition, the shared construction draft lifecycle, and automatic evaluation on OK are accepted through #658. All six #658 user browser checks passed on 2026-12-01. Broader Stage E and History UI work remain open. [Dependency contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#approved-update-target--sketch-to-box-dependency-continuity-and-panel-manager-diagnostics-2026-11-25) · [Checkpoint history](PROJECT_HISTORY.md#box-lifecycle-and-drawing-dependency-checkpoint--november-2026)
 
-**Current approved task, pending user acceptance.** Automatically evaluate the latest authoring on TB/W/S OK and accept the matching output in the same global Undo transition. Keep Apply available as preview. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md#automatic-apply-on-ok)
+**Approved group ownership and History selection, pending user browser acceptance.** One session owns all authored pairs. TB/W/S groups share settings, lock accepted membership, and support whole-operation deletion and group-specific History hover. Future group tools follow the same ownership contract. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 
 ### Next in order
 
-1. Group-specific History highlighting.
-2. Automatic diagnostic warning presentation after Finish Sketch.
-3. Incomplete-contour Panel Manager warnings.
-4. Final documentation synchronization and focused Markdown shortening and audit.
+1. Automatic diagnostic warning presentation after Finish Sketch.
+2. Incomplete-contour Panel Manager warnings.
+3. Final documentation synchronization.
+4. Separate focused Markdown shortening and audit.
 5. Stage D native Save/Open.
 
 ## Stage C.2 PR 5 — BOX interaction and permanent chronological History
@@ -1090,7 +1090,7 @@ the forward product concept is **P = Pattern**, with no P1 subtype.
 
 | Tool or capability | Status | Current baseline and forward scope |
 | --- | --- | --- |
-| TB — Top / Bottom | **IMPLEMENTED** | The existing paired-edge workflow and generated finger-joint behavior are satisfactory for the present roadmap. The shared OK behavior is tracked in the current task above. |
+| TB — Top / Bottom | **IMPLEMENTED** | The existing paired-edge workflow and generated finger-joint behavior are satisfactory for the present roadmap. The group ownership and History update is tracked above. |
 | W — Wall | **PARTIALLY IMPLEMENTED** | W-A/W-B authoring, TB-related role guidance, and TB-equivalent physical generation exist. Unequal-length positioning remains future work. |
 | S — Slot | **PARTIALLY IMPLEMENTED** | Paired slot/tab relationships, offsets, and panel-thickness-derived depth/length behavior exist. Crossing internal-wall slots and unequal-length positioning remain future work. |
 | J — Joint | **PLANNED / NOT YET IMPLEMENTED** | Join two straight edges that physically meet, using a user-selected joint type. |
@@ -1119,6 +1119,8 @@ Source geometry remains the stable authoring reference. Each construction tool o
 semantic contribution, panel composition owns the combination of compatible
 contributors, and `FinalGeometry` remains the downstream physical-geometry contract.
 Manufacturing compensation continues to occur only after final geometry.
+
+TB, W, S, and future group tools such as J and P use one editable operation per accepted session. A group owns its member relationships, shared parameters, and History identity. [Ownership contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md#construction-group-ownership)
 
 A panel must be able to receive compatible contributions from multiple construction
 tools. This extends the existing mixed panel-composition direction: Pattern must not

@@ -7,7 +7,7 @@ import { flushSync } from 'react-dom';
 import { exportLabeledSvg, formatImportDiagnosticMessage, getEdgeAssignmentDisplayLabels, parseSvgDocument } from './svgUtils';
 import { layoutPanelLabels } from './app/labelLayout';
 import { formatFixedNumericValue, parseCompleteNumericDraft } from './app/numericDraft';
-import { getBucketEdgeAssignment, getBucketSlotAssignments, toEdgeAssignmentBucket } from './app/assignmentBuckets';
+import { getBucketEdgeAssignment, getBucketSlotAssignments, filterAssignmentMembers } from './app/assignmentBuckets';
 import { exportManufacturingGeometrySvg } from './app/exportFinalGeometrySvg';
 import { buildGeneratedSGeometryItems, recalculateAutomaticSSlotLengths, resolveSSlotLengthMm, resolveSThickness } from './app/sGeometry';
 import { getConnectionViewModel, resolveAssignedTBOrSConnectionIdForEdge } from './app/connectionViewModel';
@@ -25,7 +25,7 @@ import { downloadGeometryRuntimeDebugState, geometryContributorRegistryIdentity,
 import type { GeometryRuntimeDebugCapture } from './app/geometryRuntimeDebug';
 import { assembleGeneratedGeometryDiagnostics } from './app/generatedGeometryAssembly';
 import { resolvePanelCompositionAuthorityMode } from './app/panelCompositionAuthorityMode';
-import { deriveGeneratedCanvasEdgeRelationshipState, sourceEdgeRelationshipKey } from './app/canvasEdgeRelationships';
+import { constructionHighlightPaths, deriveGeneratedCanvasEdgeRelationshipState, sourceEdgeRelationshipKey } from './app/canvasEdgeRelationships';
 import type { PanelCompositionAuthorityMode } from './app/generatedGeometryAuthority';
 import type { GeneratedGeometryItem, GeneratedGeometrySnapshot } from './app/generatedGeometrySnapshot';
 import { validateGeometryAuthoring } from './app/authoringRelationships';
@@ -34,7 +34,7 @@ import { shouldShowFingerJointTabControl } from './app/tabSizeControl';
 import { getWallAssignments, resolveTBRoleForPanel, validateWallAuthoringForApply } from './app/wallAuthoring';
 import { startWallGroupWorkflow } from './app/wallWorkflow';
 import { getDefaultSlotRole, startSGroupWorkflow } from './app/sWorkflow';
-import { buildTBDisplayLabelAliasMap, getSharedTBEdgeProperties, startTBGroupWorkflow } from './app/tbWorkflow';
+import { buildTBDisplayLabelAliasMap, startTBGroupWorkflow } from './app/tbWorkflow';
 import { applyTabsToContour, buildInsetPanelContour, buildPanelGeometry, buildTabSegmentPlansByConnectionId, getPanelEdgeOperations, buildGeneratedTBGeometryItems, recalculateAutomaticTBFingerWidths, resolveTBThickness, validateCurrentTBEdgeCompatibility, validateGeneratedTBContributions } from './app/tbGeometry';
 import { buildPanelContainmentTree, createPanelManagerStateFromModel, DEFAULT_PANEL_THICKNESS_MM, validatePanelManagerState } from './app/panelManagerModel';
 import type { PanelEdgeOperation, TabSegmentPlan } from './app/tbGeometry';
@@ -46,12 +46,12 @@ import { getContourEdgePoints, validateClosedPanel } from './app/sharedPanelGeom
 import type { EdgeAssignmentBucket, EdgeRole, Point, SlotRole, SourceBounds, SvgDocumentModel, SvgEdge } from './svgUtils';
 import { DrawingWorkspace, initialDrawingViewBox, type DrawingInteractionBoundary } from './app/DrawingWorkspace';
 import { useCadWheelCapture } from './app/useCadWheelCapture';
-import { constructionMembers, finishConstructionSession } from './app/constructionSession';
-import { connectionGroups, constructionGroupField, type GroupTool } from './app/connectionGroups';
+import { finishConstructionSession } from './app/constructionSession';
+import { completedGroupField, connectionGroups, constructionGroupField, constructionMembers, historyConstructionTarget, isGroupTool, type GroupTool } from './app/connectionGroups';
 import { useCadEscapeToolExit, useCadPanGesture } from './app/cadInteraction';
 import { projectDataEqual } from './app/projectDataEqual';
 import { createDrawingTransactionAdapter } from './app/drawingTransactionAdapter';
-import { assignConstructionEdge, changeConstructionRole, defaultConnectionProperties, editConstructionProperties, removeConstructionAssignment, type ConstructionPropertyEdit } from './app/boxConstruction';
+import { addConstructionMember, assignConstructionEdge, changeConstructionRole, defaultConnectionProperties, editConstructionProperties, removeConstructionAssignment, type ConstructionPropertyEdit } from './app/boxConstruction';
 export { defaultConnectionProperties } from './app/boxConstruction';
 import { createBoxTransactionAdapter, type BoxTransactionResult } from './app/boxTransactionAdapter';
 import type { BoxStateSource } from './app/projectState';
@@ -64,7 +64,7 @@ import { readSketchDefinitions, type BoxChronologyEntry } from './app/constructi
 import type { SupportedWorkspace } from './app/drawingTypes';
 import { SharedHistoryRegion } from './app/SharedHistoryRegion';
 import { evaluateAppliedGeometry } from './app/appliedGeometry';
-import type { ActiveSGroup, ActiveTBGroup, ConnectionDefinition, ConnectionMap, ConnectionPropertiesByPrefix, TBConnectionDefinition, TBConnectionProperties } from './app/connectionTypes';
+import type { ActiveSGroup, ActiveTBGroup, ConnectionDefinition, ConnectionMap, TBConnectionDefinition, TBConnectionProperties } from './app/connectionTypes';
 import { getNextConnectionLabel, parseConnectionLabel } from './app/connectionLabels';
 export { createTabSegmentPlan, pointsToClosedPathD } from './app/sharedGeometry';
 export { edgeMatchesContourSide, getContourEdgePoints, getTabSegmentsForRole, validateClosedPanel } from './app/sharedPanelGeometry';
@@ -318,33 +318,6 @@ const getAssignedConnectionId = (assignment: EdgeAssignmentBucket | undefined) =
 };
 
 const formatCalculatedMm = (value: number | null | undefined) => (Number.isFinite(value) ? `${Number((value as number).toFixed(2)).toString()} mm` : 'Unknown');
-const cloneDefaultProperties = <P extends LabelPrefix>(prefix: P): ConnectionPropertiesByPrefix[P] => ({
-  ...defaultConnectionProperties[prefix],
-});
-
-const createConnectionDefinition = (
-  id: string,
-  prefix: LabelPrefix,
-  edgeProperties?: TBConnectionProperties,
-): ConnectionDefinition => {
-  if (prefix === 'TB') {
-    return { id, prefix, properties: edgeProperties ? { ...edgeProperties } : cloneDefaultProperties(prefix) };
-  }
-
-  if (prefix === 'S') {
-    return { id, prefix, properties: cloneDefaultProperties(prefix) };
-  }
-
-  if (prefix === 'W') return { id, prefix, properties: edgeProperties ? { ...edgeProperties } : cloneDefaultProperties(prefix) };
-
-
-  if (prefix === 'C') {
-    return { id, prefix, properties: cloneDefaultProperties(prefix) };
-  }
-
-  return { id, prefix, properties: cloneDefaultProperties(prefix) };
-};
-
 const NumericField = ({ id, label, value, min, step = 0.1, disabled = false, placeholder, onChange, onFocus }: NumericFieldProps) => (
   <label className="property-field" htmlFor={id}>
     <span>{label}</span>
@@ -498,6 +471,7 @@ function ProjectWorkspace({ projectOwner, position }: {
   const [canvasViewportSize, setCanvasViewportSize] = useState({ width: 1, height: 1 });
   const [expandedSGroups, setExpandedSGroups] = useState<Record<string, boolean>>({});
   const [expandedTBGroups, setExpandedTBGroups] = useState<Record<string, boolean>>({});
+  const [historyHover, setHistoryHover] = useState<{ id: string; epoch: number } | null>(null);
   const [inspectedEntryId, setInspectedEntryId] = useState<string | null>(null);
   const [revealConnection, setRevealConnection] = useState<string | null>(null);
   const [requestedTool, setActiveTool] = useState<ActiveTool>('select');
@@ -518,8 +492,9 @@ function ProjectWorkspace({ projectOwner, position }: {
   const selectConnectionForDisplayAndAssignment = (connectionId: string | null) => {
     if (renderEpoch !== projectOwner.getEpoch()) return;
     const draft = projectOwner.getPublication().constructionDraft;
-    if (draft && (!connectionId || !constructionMembers(projectOwner.getBoxScope().box, draft, getBoxScope(projectOwner.getSnapshot()).box).includes(connectionId))) return;
-    projectOwner.setBoxContext({ assignmentTargetConnectionId: connectionId, displayConnectionId: connectionId });
+    if (draft && (!connectionId || !constructionMembers(projectOwner.getBoxScope().box, draft).includes(connectionId))) return;
+    const locked = draft && constructionMembers(getBoxScope(projectOwner.getSnapshot()).box, draft).length > 0;
+    projectOwner.setBoxContext({ assignmentTargetConnectionId: locked ? null : connectionId, displayConnectionId: connectionId });
   };
   const selectedEdge = svgModel.edges.find((edge) => edge.id === selectedEdgeId) ?? null;
 
@@ -730,26 +705,20 @@ function ProjectWorkspace({ projectOwner, position }: {
 
   const createLabel = (prefix: LabelPrefix) => {
     if (renderEpoch !== projectOwner.getEpoch()) return;
-    const id = getNextLabel(prefix, Object.keys(projectOwner.getBoxScope().box.connections));
-    const tool = prefix === 'TB' || prefix === 'W' || prefix === 'S' ? prefix : undefined;
     const draft = projectOwner.getPublication().constructionDraft;
-    const live = projectOwner.getBoxScope().box;
-    const accepted = getBoxScope(projectOwner.getSnapshot()).box;
-    // An untouched toolbar placeholder gives way to the first standalone Add.
-    // Once authoring has begun, Add and the original work share the same OK.
-    const group = tool && live[constructionGroupField[tool]];
-    const emptyStart = group && group.groupId === draft?.groupId && group.connectionIds.length === 1
-      && !accepted.connections[group.connectionIds[0]] && !live.connections[group.connectionIds[0]]?.hasAuthoredParameters
-      && live.edgeAssignments === accepted.edgeAssignments && Object.keys(live.connections).length === Object.keys(accepted.connections).length + 1;
-    const continueDraft = draft && draft.tool === tool && !emptyStart;
-    const transactions = !continueDraft && projectOwner.cancelConstructionDraft()
+    if (isGroupTool(prefix)) {
+      if (!draft) startGroup(prefix);
+      else if (draft.tool === prefix) commitConstruction(`Add ${prefix} connection`, before => addConstructionMember(before, prefix));
+      return;
+    }
+    const transactions = projectOwner.cancelConstructionDraft()
       ? createBoxTransactionAdapter(projectOwner, projectOwner.getEpoch()) : boxTransactions;
-    const opened = commitConstruction(`Add ${prefix} connection`, before => {
-      const properties = prefix === 'TB' ? getSharedTBEdgeProperties(before.connections, defaultConnectionProperties.TB) : undefined;
-      return { ...before, connections: { ...before.connections, [id]: createConnectionDefinition(id, prefix, properties) },
+    commitConstruction(`Add ${prefix} connection`, before => {
+      const id = getNextLabel(prefix, Object.keys(before.connections));
+      const connection = { id, prefix, properties: { ...defaultConnectionProperties[prefix] } } as ConnectionDefinition;
+      return { ...before, connections: { ...before.connections, [id]: connection },
         assignmentTargetConnectionId: id, displayConnectionId: id };
-    }, continueDraft ? undefined : tool, transactions);
-    if (opened && tool) { setActiveTool(tool); setInspectedEntryId(null); }
+    }, undefined, transactions);
   };
 
   const startGroup = (tool: GroupTool) => {
@@ -758,18 +727,14 @@ function ProjectWorkspace({ projectOwner, position }: {
       ? createBoxTransactionAdapter(projectOwner, projectOwner.getEpoch()) : boxTransactions;
     const accepted = commitConstruction(`Start ${tool} group`, before => {
       const field = constructionGroupField[tool];
-      const current = before[field];
-      if (current?.isActive && current.connectionIds.length) {
-        const id = current.connectionIds.at(-1)!;
-        return { ...before, displayConnectionId: id, assignmentTargetConnectionId: id };
-      }
       const next = tool === 'TB' ? startTBGroupWorkflow(before.connections, defaultConnectionProperties.TB)
         : tool === 'S' ? startSGroupWorkflow(before.connections) : startWallGroupWorkflow(before.connections);
       const group = 'activeTBGroup' in next ? next.activeTBGroup : 'activeWallGroup' in next ? next.activeWallGroup : next.activeSGroup;
-      const previousS = before.activeSGroup;
-      const completedSGroups = tool === 'S' && previousS?.connectionIds.length
-        ? [...(before.completedSGroups ?? []).filter(g => g.groupId !== previousS.groupId), previousS] : before.completedSGroups;
-      return { ...before, ...(completedSGroups && { completedSGroups }), [field]: group, connections: next.connections,
+      const previous = before[field];
+      const completedField = completedGroupField[tool];
+      const completed = before[completedField] ?? [];
+      return { ...before, ...(previous && !completed.some(group => group.groupId === previous.groupId)
+        && { [completedField]: [...completed, previous] }), [field]: group, connections: next.connections,
         displayConnectionId: next.selectedLabelId, assignmentTargetConnectionId: next.selectedLabelId,
         workflowGroupOrder: { ...before.workflowGroupOrder,
           [group.groupId]: before.workflowGroupOrder[group.groupId] ?? getNextWorkflowGroupOrderIndex(before.workflowGroupOrder) },
@@ -831,6 +796,7 @@ function ProjectWorkspace({ projectOwner, position }: {
     pointerEpoch.current = -1;
     cancelCanvasPan();
     setInspectedEntryId(null);
+    setHistoryHover(null);
     setActiveTool('select');
     if (!cancelled) projectOwner.setBoxContext({ assignmentTargetConnectionId: null, displayConnectionId: null, selectedEdgeId: null });
     setActivePanelId(null);
@@ -853,11 +819,17 @@ function ProjectWorkspace({ projectOwner, position }: {
   });
 
   const groupTool = activeTool === 'TB' || activeTool === 'W' || activeTool === 'S' ? activeTool : null;
-  const displayedGroup = groupTool && displayConnectionId
-    ? connectionGroups(box, groupTool).find(group => group.connectionIds.includes(displayConnectionId)) : undefined;
-  const selectedBoxEntry = project.chronology?.find(entry => entry.kind === activeTool && entry.sourceId === sourceId
-    && (entry.groupId ? entry.groupId === displayedGroup?.groupId : !entry.connectionId || entry.connectionId === displayConnectionId));
-  const inspectorMembers = draft ? new Set(constructionMembers(box, draft, getBoxScope(project).box)) : null;
+  const selectedBoxEntry = project.chronology?.find((entry): entry is BoxChronologyEntry => entry.kind !== 'sketch'
+    && entry.sourceId === sourceId && (draft
+      ? entry.kind === draft.tool && entry.groupId === draft.groupId && entry.connectionId === draft.connectionId
+      : entry.kind === activeTool && (entry.kind === 'PM' || entry.kind === 'manufacturing')));
+  const inspected = project.chronology?.find((entry): entry is BoxChronologyEntry => entry.kind !== 'sketch'
+    && entry.id === inspectedEntryId && entry.sourceId === sourceId);
+  const deletableEntry = inspected && historyConstructionTarget(inspected) ? inspected : undefined;
+  const inspectorMembers = draft ? new Set(constructionMembers(box, draft)) : null;
+  const acceptedMembership = !!draft && constructionMembers(getBoxScope(project).box, draft).length > 0;
+  const mixedGroupProperties = draft?.groupId && selectedConnection && inspectorMembers
+    && [...inspectorMembers].some(id => !projectDataEqual(connections[id]?.properties, selectedConnection.properties));
 
   // Placement only: keep the existing command availability and acceptance boundaries.
   const hasContextualGeometryActions = activeTool === 'TB' || activeTool === 'W'
@@ -873,6 +845,8 @@ function ProjectWorkspace({ projectOwner, position }: {
       setErrorMessage('Select a current source edge.');
       return;
     }
+    const open = projectOwner.getPublication().constructionDraft;
+    if (open && constructionMembers(getBoxScope(projectOwner.getSnapshot()).box, open).length) return;
     const id = (activeTool !== 'TB' && activeTool !== 'W' && activeTool !== 'S')
       ? null : current.assignmentTargetConnectionId;
     const assigned = activeTool === 'W' ? getBucketEdgeAssignment(current.edgeAssignments[edgeId])?.connectionId
@@ -976,6 +950,8 @@ function ProjectWorkspace({ projectOwner, position }: {
   };
 
   const invalidateInteractions = () => {
+    setHistoryHover(null);
+    setInspectedEntryId(null);
     setHoverSources([]);
     setSourceChoices([]);
     cancelCanvasPan();
@@ -1352,21 +1328,21 @@ function ProjectWorkspace({ projectOwner, position }: {
                         <dd>{formatCalculatedMm(Math.hypot(edge.end.x - edge.start.x, edge.end.y - edge.start.y))}</dd>
                       </div>
                     </dl>
-                    <SelectField
-                      id={`${edge.id}-edge-role`}
-                      label="Role"
-                      value={getBucketEdgeAssignment(edgeAssignments[edge.id])?.edgeRole ?? 'A'}
-                      options={['A', 'B']}
-                      onChange={(edgeRole) => updateAssignedRole(edge.id, selectedConnection.id, edgeRole as EdgeRole)}
-                    />
-                    <button type="button" onClick={() => clearEdgeLabel(edge.id, selectedConnection.id)}>
-                      Remove
-                    </button>
+                    {acceptedMembership ? (
+                      <span>Role {getBucketEdgeAssignment(edgeAssignments[edge.id])?.edgeRole}</span>
+                    ) : <>
+                      <SelectField id={`${edge.id}-edge-role`} label="Role"
+                        value={getBucketEdgeAssignment(edgeAssignments[edge.id])?.edgeRole ?? 'A'}
+                        options={['A', 'B']}
+                        onChange={edgeRole => updateAssignedRole(edge.id, selectedConnection.id, edgeRole as EdgeRole)}
+                      />
+                      <button type="button" onClick={() => clearEdgeLabel(edge.id, selectedConnection.id)}>Remove</button>
+                    </>}
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="muted">No edges assigned to this TB / Top Bottom label yet. Select this label, then click edges in the drawing.</p>
+              <p className="muted">{acceptedMembership ? 'No current edges for this pair.' : 'Select this label, then click edges in the drawing.'}</p>
             )}
           </section>
 
@@ -1395,10 +1371,13 @@ function ProjectWorkspace({ projectOwner, position }: {
           <p><strong>{complete ? 'Complete' : 'Incomplete'}</strong> — exactly one W-A and one W-B are required.</p>
           {assigned.length ? <ul className="calculated-edge-list">{assigned.map((item) => <li key={item.sourceEdgeId}>
             <strong>{selectedConnection.id}-{item.role}</strong><span>{svgModel.drawingSource ? edgeName(item.sourceEdgeId) : getPanelDisplayName(item.panelId) + ' · ' + item.sourceEdgeId}</span>
-            <SelectField id={`${item.sourceEdgeId}-wall-role`} label="Role" value={item.role} options={['A', 'B']}
-              onChange={(role) => updateAssignedRole(item.sourceEdgeId, selectedConnection.id, role as EdgeRole)} />
-            <button type="button" onClick={() => clearEdgeLabel(item.sourceEdgeId, selectedConnection.id)}>Remove</button>
-          </li>)}</ul> : <p className="muted">Click a source edge for W-A, then its mate for W-B. Change the first role to reverse a free Wall.</p>}
+            {!acceptedMembership && <>
+              <SelectField id={`${item.sourceEdgeId}-wall-role`} label="Role" value={item.role} options={['A', 'B']}
+                onChange={role => updateAssignedRole(item.sourceEdgeId, selectedConnection.id, role as EdgeRole)} />
+              <button type="button" onClick={() => clearEdgeLabel(item.sourceEdgeId, selectedConnection.id)}>Remove</button>
+            </>}
+          </li>)}</ul> : <p className="muted">{acceptedMembership ? 'No current edges for this pair.'
+            : 'Click a source edge for W-A, then its mate for W-B. Change the first role to reverse a free Wall.'}</p>}
         </section>
         <section className="property-section" aria-labelledby="wall-orientation">
           <h4 id="wall-orientation">Per-panel TB guidance</h4>
@@ -1440,21 +1419,21 @@ function ProjectWorkspace({ projectOwner, position }: {
                         <dd>{formatCalculatedMm(Math.hypot(edge.end.x - edge.start.x, edge.end.y - edge.start.y))}</dd>
                       </div>
                     </dl>
-                    <SelectField
-                      id={`${edge.id}-slot-role`}
-                      label="Role"
-                      value={getBucketSlotAssignments(edgeAssignments[edge.id]).find((assignment) => assignment.connectionId === selectedConnection.id)?.slotRole ?? 'A'}
-                      options={['A', 'B']}
-                      onChange={(slotRole) => updateAssignedRole(edge.id, selectedConnection.id, slotRole as SlotRole)}
-                    />
-                    <button type="button" onClick={() => clearEdgeLabel(edge.id, selectedConnection.id)}>
-                      Remove
-                    </button>
+                    {acceptedMembership ? (
+                      <span>Role {getBucketSlotAssignments(edgeAssignments[edge.id]).find(assignment => assignment.connectionId === selectedConnection.id)?.slotRole}</span>
+                    ) : <>
+                      <SelectField id={`${edge.id}-slot-role`} label="Role"
+                        value={getBucketSlotAssignments(edgeAssignments[edge.id]).find(assignment => assignment.connectionId === selectedConnection.id)?.slotRole ?? 'A'}
+                        options={['A', 'B']}
+                        onChange={slotRole => updateAssignedRole(edge.id, selectedConnection.id, slotRole as SlotRole)}
+                      />
+                      <button type="button" onClick={() => clearEdgeLabel(edge.id, selectedConnection.id)}>Remove</button>
+                    </>}
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="muted">No edges assigned to this S label yet. Select this label, then click the S-A and S-B edges in the drawing.</p>
+              <p className="muted">{acceptedMembership ? 'No current edges for this pair.' : 'Select this label, then click the S-A and S-B edges in the drawing.'}</p>
             )}
           </section>
 
@@ -1482,11 +1461,17 @@ function ProjectWorkspace({ projectOwner, position }: {
       && shouldShowFingerJointTabControl(activeTool, selectedConnection.prefix)) {
       const tbViewModel = getConnectionViewModel(svgModel, edgeAssignments, selectedConnection, panelManager, getPanelDisplayName);
       const toolLabel = selectedConnection.prefix;
+      const tabMm = selectedConnection.properties.isFingerWidthManual
+        ? selectedConnection.properties.fingerWidthMm ?? null : tbViewModel.displayTabMm;
 
       return (
         <div className="compact-property-controls" aria-label={`Compact ${toolLabel} controls`}>
           <span className="muted">Panel Manager thickness</span>
-          <NumericField id="compact-edge-tab-size" label="Tab" min={0} value={tbViewModel.displayTabMm} disabled={tbViewModel.displayTabMm === null} placeholder={`Complete ${toolLabel} connection`} onChange={(fingerWidthMm) => updateConnectionProperties(selectedConnection.id, { prefix: selectedConnection.prefix, updates: { fingerWidthMm } })} />
+          <label className="compact-automatic-tab"><input type="checkbox" checked={!selectedConnection.properties.isFingerWidthManual}
+            onChange={event => updateConnectionProperties(selectedConnection.id, { prefix: selectedConnection.prefix,
+              updates: event.currentTarget.checked ? { isFingerWidthManual: false }
+                : { fingerWidthMm: tabMm ?? defaultConnectionProperties[toolLabel].fingerWidthMm } })} /> Automatic Tab</label>
+          <NumericField id="compact-edge-tab-size" label="Tab" min={0} value={tabMm} disabled={tabMm === null} placeholder={`Complete ${toolLabel} connection`} onChange={(fingerWidthMm) => updateConnectionProperties(selectedConnection.id, { prefix: selectedConnection.prefix, updates: { fingerWidthMm } })} />
         </div>
       );
     }
@@ -1494,13 +1479,17 @@ function ProjectWorkspace({ projectOwner, position }: {
     if (selectedConnection?.prefix === 'S' && (activeSGroup?.isActive || selectedConnection)) {
       const properties = selectedConnection.properties;
       const sViewModel = getConnectionViewModel(svgModel, edgeAssignments, selectedConnection, panelManager, getPanelDisplayName);
-      const displayedSlotLengthMm = sViewModel.displayTabMm;
+      const displayedSlotLengthMm = properties.isSlotLengthManual ? properties.slotLengthMm : sViewModel.displayTabMm;
       const controlsLabel = activeSGroup?.isActive && activeSGroup.connectionIds.includes(selectedConnection.id)
         ? 'Compact active S group controls'
         : 'Compact selected S controls';
 
       return (
         <div className="compact-property-controls" aria-label={controlsLabel}>
+          <label className="compact-automatic-tab"><input type="checkbox" checked={!properties.isSlotLengthManual}
+            onChange={event => updateConnectionProperties(selectedConnection.id, { prefix: 'S',
+              updates: event.currentTarget.checked ? { isSlotLengthManual: false }
+                : { slotLengthMm: displayedSlotLengthMm ?? defaultConnectionProperties.S.slotLengthMm } })} /> Automatic Tab</label>
           <NumericField id="compact-slot-tab-size" label="Tab" min={0} value={displayedSlotLengthMm} disabled={displayedSlotLengthMm === null} placeholder="Complete S connection" onChange={(slotLengthMm) => updateConnectionProperties(selectedConnection.id, { prefix: 'S', updates: { slotLengthMm } })} />
           <NumericField id="compact-slot-offset" label="Offset" value={properties.slotOffsetMm} onChange={(slotOffsetMm) => updateConnectionProperties(selectedConnection.id, { prefix: 'S', updates: { slotOffsetMm } })} />
         </div>
@@ -1514,50 +1503,63 @@ function ProjectWorkspace({ projectOwner, position }: {
 
   const labelScale = Math.max(canvasViewBox.width / Math.max(canvasViewportSize.width, 1), minZoom);
   const labelEdgeOffset = annotationEdgeOffsetPx * labelScale;
-  const displayEdgeAssignments = useMemo(() => {
-    if (activeTool !== 'TB' && activeTool !== 'W' && activeTool !== 'S') {
-      return {};
-    }
-
-    return Object.fromEntries(Object.entries(edgeAssignments).flatMap(([edgeId, assignment]) => {
-      const bucket = toEdgeAssignmentBucket(assignment);
-      const displayBucket = activeTool === 'TB' || activeTool === 'W'
-        ? bucket?.edgeAssignment?.connectionId.startsWith(activeTool) ? { edgeAssignment: bucket.edgeAssignment } : undefined
-        : bucket?.slotAssignments?.some((slotAssignment) => slotAssignment.connectionId.startsWith('S'))
-          ? { slotAssignments: bucket.slotAssignments.filter((slotAssignment) => slotAssignment.connectionId.startsWith('S')) }
-          : undefined;
-
-      return displayBucket ? [[edgeId, displayBucket]] : [];
+  const hoveredEntry = historyHover?.epoch === renderEpoch && activeWorkspace === 'construction'
+    ? project.chronology?.find(entry => entry.id === historyHover.id && entry.kind !== 'sketch') : undefined;
+  const hoverTarget = hoveredEntry && hoveredEntry.kind !== 'sketch' ? historyConstructionTarget(hoveredEntry) : null;
+  const presentationTarget = hoverTarget ?? draft ?? (inspected && historyConstructionTarget(inspected));
+  const presentationSourceId = hoverTarget && hoveredEntry ? hoveredEntry.sourceId : sourceId;
+  const referenceGeometry = useMemo(() => {
+    const sources = activeWorkspace === 'construction' && boxSources
+      ? [...Object.entries(boxSources.sketches), [IMPORTED_SOURCE, project.box] as const] : [];
+    return new Map(sources.flatMap(([id, source]) => {
+      if (id === sourceId || !isSourceApproved(source)) return [];
+      const snapshot = currentBoxGeometrySnapshot(source);
+      const final = buildNativeFinalGeometry(source.svgModel, snapshot ?? []);
+      return [[id, { final, snapshot, preview: previewContours(final, source.projectSettings) }] as const];
     }));
-  }, [activeTool, edgeAssignments]);
-  const tbCanvasLabelAliases = tbDisplayLabelAliases;
-  const labelPlacements = layoutPanelLabels(svgModel.edges.flatMap((edge) => (
-    getEdgeAssignmentDisplayLabels(displayEdgeAssignments[edge.id]).map((label) => ({
-      edge,
-      label: tbCanvasLabelAliases[label] ?? label,
-    }))
-  )), svgModel.panels, {
-    edgeOffset: labelEdgeOffset,
-    labelScale,
-    measureLabel: (label) => {
-      const context = document.createElement('canvas').getContext('2d');
-      if (context) context.font = `700 ${annotationFontSizePx}px Inter, Arial, sans-serif`;
-      return {
+  }, [activeWorkspace, boxSources?.sketches, project.box, sourceId]);
+  const presentationBox = presentationSourceId === sourceId ? box
+    : presentationSourceId === IMPORTED_SOURCE ? project.box : boxSources?.sketches[presentationSourceId];
+  const presentationMembers = useMemo(() => new Set(presentationBox && presentationTarget
+    ? constructionMembers(presentationBox, presentationTarget) : []), [presentationBox, presentationTarget]);
+  const presentationModel = presentationBox?.svgModel;
+  const relationshipState = useMemo(() => deriveGeneratedCanvasEdgeRelationshipState(generatedGeometryItems), [generatedGeometryItems]);
+  const highlightedPaths = useMemo(() => {
+    if (!presentationBox || !presentationMembers.size) return [];
+    const geometry = presentationSourceId === sourceId
+      ? { final: finalGeometry, snapshot: currentGeometry, preview: kerfCompensatedAppliedPreview }
+      : referenceGeometry.get(presentationSourceId);
+    if (!geometry?.snapshot) return [];
+    return constructionHighlightPaths(geometry.final, geometry.preview, geometry.snapshot.generatedGeometry,
+      presentationBox.connections, presentationMembers);
+  }, [presentationBox, presentationMembers, presentationSourceId, sourceId, referenceGeometry,
+    finalGeometry, currentGeometry, kerfCompensatedAppliedPreview]);
+
+  const displayEdgeAssignments = useMemo(() => {
+    if (!presentationBox || !presentationMembers.size) return {};
+    return Object.fromEntries(Object.entries(presentationBox.edgeAssignments).flatMap(([edgeId, assignment]) => {
+      const filtered = filterAssignmentMembers(assignment, id => presentationMembers.has(id));
+      return filtered ? [[edgeId, filtered]] : [];
+    }));
+  }, [presentationBox, presentationMembers]);
+  const labelPlacements = useMemo(() => {
+    if (!presentationModel || !presentationMembers.size || !presentationBox) return [];
+    const aliases = presentationBox === box ? tbDisplayLabelAliases
+      : buildTBDisplayLabelAliasMap(inspectorGroups(presentationBox, 'TB'));
+    const context = document.createElement('canvas').getContext('2d');
+    if (context) context.font = `700 ${annotationFontSizePx}px Inter, Arial, sans-serif`;
+    return layoutPanelLabels(presentationModel.edges.flatMap(edge =>
+      getEdgeAssignmentDisplayLabels(displayEdgeAssignments[edge.id]).map(label => ({ edge, label: aliases[label] ?? label }))),
+    presentationModel.panels, {
+      edgeOffset: labelEdgeOffset, labelScale,
+      measureLabel: label => ({
         width: (context?.measureText(label).width ?? label.length * annotationFontSizePx * 0.62) + annotationPaddingXPx * 2,
         height: annotationFontSizePx + annotationPaddingYPx * 2,
-      };
-    },
-  });
-  const labelPlacementsByEdgeId = labelPlacements.reduce((placementsByEdgeId, placement) => {
-    placementsByEdgeId.set(placement.edgeId, [...(placementsByEdgeId.get(placement.edgeId) ?? []), placement]);
-    return placementsByEdgeId;
-  }, new Map<string, typeof labelPlacements>());
-  const generatedCanvasEdgeRelationships = useMemo(
-    () => deriveGeneratedCanvasEdgeRelationshipState(generatedGeometryItems),
-    [generatedGeometryItems],
-  );
+      }),
+    });
+  }, [presentationModel, presentationBox, presentationMembers, displayEdgeAssignments, box, tbDisplayLabelAliases, labelEdgeOffset, labelScale]);
   const panelIdByEdgeId = useMemo(
-    () => new Map(svgModel.panels.flatMap((panel) => panel.edgeIds.map((edgeId) => [edgeId, panel.id] as const))),
+    () => new Map(svgModel.panels.flatMap(panel => panel.edgeIds.map(edgeId => [edgeId, panel.id] as const))),
     [svgModel],
   );
 
@@ -1627,24 +1629,35 @@ function ProjectWorkspace({ projectOwner, position }: {
     const scope = projectOwner.getBoxScope();
     setActiveTool(scope.working ? entry.kind : 'PM');
     if (!scope.working) return;
-    const group = (entry.kind === 'TB' || entry.kind === 'W' || entry.kind === 'S')
-      && connectionGroups(scope.box, entry.kind).find(g => g.groupId === entry.groupId);
-    const member = group ? group.connectionIds.find(id => scope.box.connections[id]) : entry.connectionId;
-    if (entry.kind === 'TB' || entry.kind === 'W' || entry.kind === 'S') {
+    const target = historyConstructionTarget(entry);
+    const member = target && constructionMembers(scope.box, target)[0];
+    if (target) {
       if (!member) return;
       const transactions = createBoxTransactionAdapter(projectOwner, projectOwner.getEpoch());
-      const result = transactions.beginConstructionDraft(entry.kind, before => ({ ...before,
-        assignmentTargetConnectionId: member, displayConnectionId: member, selectedEdgeId: null }));
+      const result = transactions.beginConstructionDraft(target.tool, before => ({ ...before,
+        assignmentTargetConnectionId: null, displayConnectionId: member, selectedEdgeId: null }), target);
       reportBoxResult(result, 'Unable to reopen this operation.');
     } else {
       projectOwner.setBoxContext({ assignmentTargetConnectionId: null, displayConnectionId: null, selectedEdgeId: null });
     }
     setInspectedEntryId(entry.id);
-    if (entry.kind === 'TB' || entry.kind === 'S') setRevealConnection(member ?? null);
+    if (entry.kind === 'TB' || entry.kind === 'S') setRevealConnection(member || null);
+  };
+
+  const deleteHistoryOperation = () => {
+    if (!deletableEntry || !canNavigate()) return;
+    const name = deletableEntry.groupId ? `${deletableEntry.kind} group` : deletableEntry.connectionId;
+    if (!window.confirm(`Delete this ${name} and all its assignments?`)) return;
+    const result = boxTransactions.deleteConstructionOperation(deletableEntry.id, prepareAppliedGeometry);
+    if (!reportBoxResult(result, 'Unable to delete the selected History operation.')) return;
+    invalidateInteractions();
+    setActiveTool('select');
   };
 
   const canNavigate = () => renderEpoch === projectOwner.getEpoch() && !isClearDialogOpen && !importLock.isImporting && session === projectOwner.getPublication().session;
   const leaveWorkspace = (source: SupportedWorkspace) => {
+    setHistoryHover(null);
+    setInspectedEntryId(null);
     setHoverSources([]);
     setSourceChoices([]);
     if (source === 'drawing') drawingInteraction.current?.leaveWorkspace();
@@ -1768,6 +1781,10 @@ function ProjectWorkspace({ projectOwner, position }: {
             </div>
           )}
 
+          {deletableEntry && <button className="toolbar-button button destructive" type="button" onClick={deleteHistoryOperation}>
+            {deletableEntry.groupId ? 'Delete group' : 'Delete operation'}
+          </button>}
+
           {activeTool === 'PM' && (
             <div className="active-tool-card">
               <div className="pm-actions">
@@ -1864,10 +1881,10 @@ function ProjectWorkspace({ projectOwner, position }: {
                     <h3>{prefix === 'TB' ? 'TB / Top Bottom' : `${prefix} = ${name}`}</h3>
                     <p>{prefix === 'TB' ? 'Top/Bottom connections' : description}</p>
                   </div>
-                  {prefix !== 'TB' && prefix !== 'S' && (
+                  {!acceptedMembership && isGroupTool(prefix) && (
                     <div className="label-actions">
                       <button type="button" onClick={() => createLabel(prefix)}>
-                        Add {getNextLabel(prefix, availableLabels)}
+                        Add pair
                       </button>
                     </div>
                   )}
@@ -1983,6 +2000,7 @@ function ProjectWorkspace({ projectOwner, position }: {
             ))}
               </div>
 
+              {mixedGroupProperties && <p className="notice inline-notice">Members have mixed settings. A shared edit updates the field you change.</p>}
               <div className="properties-card">
                 <div>
                   <p className="eyebrow">Connection</p>
@@ -2047,11 +2065,15 @@ function ProjectWorkspace({ projectOwner, position }: {
               {activeWorkspace === 'construction' && boxSources && <>
                 {hasImportedSource(project.box) && <g data-source-id={IMPORTED_SOURCE}>
                   {project.box.svgModel.panels.map(panel => <path key={panel.id} className="box-import-reference"
-                    style={{ stroke: sourceId === IMPORTED_SOURCE ? 'transparent' : '#71828c' }} d={getPanelPathD(panel)} />)}
+                    style={{ stroke: sourceId === IMPORTED_SOURCE || referenceGeometry.has(IMPORTED_SOURCE) ? 'transparent' : '#71828c' }} d={getPanelPathD(panel)} />)}
+                  {referenceGeometry.get(IMPORTED_SOURCE)?.preview.contours.map(contour => <path key={contour.id}
+                    className={contour.kind === 'INNER' ? 'final-slot-path' : 'final-panel-path'} d={contour.pathD} />)}
                 </g>}
                 {sketchDefinitions.map(definition => <BoxSketchLayer key={definition.operation.id}
                   definition={definition} box={boxSources.sketches[definition.operation.id]}
-                  activePreview={working && sourceId === definition.operation.id ? kerfCompensatedAppliedPreview : undefined}
+                  working={working && sourceId === definition.operation.id}
+                  preview={working && sourceId === definition.operation.id ? kerfCompensatedAppliedPreview
+                    : referenceGeometry.get(definition.operation.id)?.preview}
                   highlighted={hoverSources.includes(definition.operation.id)} />)}
               </>}
               {isProfileOffsetProfileSelectionActive && (
@@ -2089,18 +2111,17 @@ function ProjectWorkspace({ projectOwner, position }: {
               )}
               {(!svgModel.drawingSource || working) && <g className="edge-overlays" data-source-id={sourceId}>
                   {svgModel.edges.map((edge) => {
-                  const assignment = displayEdgeAssignments[edge.id];
+                  const assignment = presentationSourceId === sourceId ? displayEdgeAssignments[edge.id] : undefined;
                   const labels = getEdgeAssignmentDisplayLabels(assignment);
                   const label = labels[0];
-                  const selected = selectedEdgeId === edge.id;
-                  const edgeLabelPlacements = labelPlacementsByEdgeId.get(edge.id) ?? [];
+                  const selected = !hoverTarget && selectedEdgeId === edge.id;
                   const panelId = panelIdByEdgeId.get(edge.id);
                   const generatedRelationship = panelId
-                    ? generatedCanvasEdgeRelationships.bySource.get(sourceEdgeRelationshipKey(panelId, edge.id))
+                    ? relationshipState.bySource.get(sourceEdgeRelationshipKey(panelId, edge.id))
                     : undefined;
                   // Selection styling policy remains unchanged: an applied replacement hides the authoring overlay.
                   // References are deliberately independent and never masquerade as replacement ownership.
-                  const showHighlight = (label || selected) && !generatedRelationship?.replacementOwner;
+                  const showHighlight = ((!hoverTarget && !acceptedMembership && label) || selected) && !generatedRelationship?.replacementOwner;
 
                   return (
                     <g key={edge.id}>
@@ -2127,22 +2148,18 @@ function ProjectWorkspace({ projectOwner, position }: {
                           assignSelectedLabelToEdge(edge.id);
                         }}
                       />
-                      {edgeLabelPlacements.map((labelPlacement) => (
-                        <CanvasAnnotation
-                          key={`${edge.id}-${labelPlacement.label}`}
-                          label={labelPlacement.label}
-                          x={labelPlacement.x}
-                          y={labelPlacement.y}
-                          width={labelPlacement.width}
-                          height={labelPlacement.height}
-                          scale={labelScale}
-                          leaderTo={labelPlacement.leaderTo}
-                        />
-                      ))}
                     </g>
                   );
                   })}
                 </g>}
+              {presentationMembers.size > 0 && <g className="construction-group-presentation"
+                data-presentation-source-id={presentationSourceId} data-history-operation-id={hoverTarget ? hoveredEntry?.id : selectedBoxEntry?.id}
+                aria-hidden="true">
+                {highlightedPaths.map(path => <path key={path.id} className="construction-group-highlight" d={path.d} />)}
+                {labelPlacements.map(placement => <CanvasAnnotation key={`${placement.edgeId}-${placement.label}`}
+                  label={placement.label} x={placement.x} y={placement.y} width={placement.width} height={placement.height}
+                  scale={labelScale} leaderTo={placement.leaderTo} />)}
+              </g>}
               {isProfileOffsetProfileSelectionActive && (
                 <g className="profile-offset-profile-hit-targets">
                   {selectableProfileOffsetProfiles.map((profile) => (
@@ -2164,7 +2181,8 @@ function ProjectWorkspace({ projectOwner, position }: {
       </WorkspaceShell>
       <SharedHistoryRegion
         workspace={activeWorkspace} definitions={sketchDefinitions} editingSketchId={editingSketchId} onOpenSketch={openSketchOperation}
-        chronology={project.chronology!} onOpenBox={openBoxEntry} selectedBoxEntry={selectedBoxEntry?.id}
+        chronology={project.chronology!} onOpenBox={openBoxEntry} selectedBoxEntry={(deletableEntry ?? selectedBoxEntry)?.id}
+        onHoverBox={id => setHistoryHover(id ? { id, epoch: renderEpoch } : null)}
         sources={project.boxSources} imported={project.box} inspectedEntryId={inspectedEntryId}
       />
     </main>

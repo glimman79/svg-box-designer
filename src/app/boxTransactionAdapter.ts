@@ -1,4 +1,5 @@
-import type { GroupTool } from './connectionGroups';
+import { historyConstructionTarget, type ConstructionTarget, type GroupTool } from './connectionGroups';
+import { removeConstructionOperation } from './constructionSession';
 import type { GlobalEditResult, GlobalProjectHistory } from './globalProjectHistory';
 import { projectDataEqual } from './projectDataEqual';
 import { retainEquivalentSnapshot } from './generatedGeometrySnapshot';
@@ -10,14 +11,14 @@ export type BoxTransactionResult = GlobalEditResult;
 
 export function createBoxTransactionAdapter(owner: GlobalProjectHistory, renderEpoch?: number) {
   type ImportToken = ReturnType<typeof owner.beginBoxImport>;
-  function transact(label: string, prepare: (before: BoxStateSource) => BoxStateSource, token?: ImportToken, boundary?: GroupTool | 'finish') {
+  function transact(label: string, prepare: (before: BoxStateSource) => BoxStateSource, token?: ImportToken, boundary?: GroupTool | 'finish' | 'delete', target?: ConstructionTarget) {
     const current = () => (renderEpoch === undefined || renderEpoch === owner.getEpoch())
       && (renderEpoch === undefined || owner.getPublication().activeWorkspace === 'construction')
       && (!token || owner.isCurrentBoxImport(token));
     if (!current()) return { outcome: 'rejected' as const, error: new Error('Select the current source. ' + sameSketchRequired) };
     const action: Parameters<typeof owner.transact>[2] = tx => {
       const project = owner.getSnapshot();
-      const scope = owner.getBoxScope();
+      const scope = boundary === 'delete' ? getBoxScope(project) : owner.getBoxScope();
       const before = token ? project.box : scope.box;
       const next = prepare(before);
       if (boundary === 'finish' && projectDataEqual(boxStateFields(next).data, boxStateFields(getBoxScope(project).box).data)) return 'noop';
@@ -33,7 +34,8 @@ export function createBoxTransactionAdapter(owner: GlobalProjectHistory, renderE
       return 'accept';
     };
     if (boundary === 'finish') return owner.acceptConstructionDraft(label, action, current);
-    if (boundary) return owner.beginConstructionDraft(boundary, action, current);
+    if (boundary === 'delete') return owner.commitConstructionDeletion(action, current);
+    if (boundary) return owner.beginConstructionDraft(boundary, action, current, target);
     return owner.transact('box', label, action, current);
   }
   function replaceSource(token: ImportToken, svgModel: BoxStateSource['svgModel'], panelManager: BoxStateSource['panelManager']) {
@@ -46,8 +48,25 @@ export function createBoxTransactionAdapter(owner: GlobalProjectHistory, renderE
       return next;
     }, token);
   }
-  return { transact, replaceSource,
-    beginConstructionDraft: (tool: GroupTool, prepare: (before: BoxStateSource) => BoxStateSource) => transact(`Start ${tool} session`, prepare, undefined, tool),
+  function deleteConstructionOperation(entryId: string, evaluate: (box: BoxStateSource) => BoxStateSource) {
+    return transact('Delete construction operation', before => {
+      const project = owner.getSnapshot();
+      const entry = project.chronology?.find(entry => entry.id === entryId);
+      const target = entry && entry.kind !== 'sketch' && historyConstructionTarget(entry);
+      if (!target || !entry || entry.sourceId !== getBoxScope(project).id) {
+        throw new Error('Select the construction operation in History before deleting it.');
+      }
+      const candidate = removeConstructionOperation(before, target);
+      try {
+        return evaluate(candidate);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(`Cannot delete this operation while keeping the remaining construction valid. Repair the source or remaining operations and retry. ${reason}`);
+      }
+    }, undefined, 'delete');
+  }
+  return { transact, replaceSource, deleteConstructionOperation,
+    beginConstructionDraft: (tool: GroupTool, prepare: (before: BoxStateSource) => BoxStateSource, target?: ConstructionTarget) => transact(`Start ${tool} session`, prepare, undefined, tool, target),
     finishConstructionDraft: (label: string, prepare: (before: BoxStateSource) => BoxStateSource) => transact(label, prepare, undefined, 'finish'),
   };
 }

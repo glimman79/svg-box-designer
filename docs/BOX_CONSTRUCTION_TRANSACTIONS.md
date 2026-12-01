@@ -8,9 +8,17 @@ Merged #657 was browser-tested and accepted by the user. Groups, standalone conn
 
 ## Automatic Apply on OK
 
-**Approved requirement. This PR implements it, with user browser acceptance pending.** For imported SVG and Drawing, Apply is optional and previews strict geometry without changing permanent History or Undo/Redo. OK validates and finalizes group membership, removes unused trailing placeholders, and evaluates the latest authored parameters, assignments and current source. It accepts the definitions and matching applied inputs, geometry, manufacturing settings and diagnostics in one owner transition. This supersedes the earlier requirement to allow OK to accept definitions awaiting geometry and the #657 behavior of accepting a previously staged preview.
+**Merged in #658 and user accepted.** All six browser checks passed on 2026-12-01 at `89f5e46326301d055936346ba42fda764cc26dee`. For imported SVG and Drawing, Apply is optional and previews strict geometry without changing permanent History or Undo/Redo. OK validates and finalizes group membership, removes unused trailing placeholders, and evaluates the latest authored parameters, assignments and current source. It accepts the definitions and matching applied inputs, geometry, manufacturing settings and diagnostics in one owner transition. This supersedes the earlier requirement to allow OK to accept definitions awaiting geometry and the #657 behavior of accepting a previously staged preview.
 
 A failed OK reports the reason, leaves the session open and preserves its last successful preview, the accepted project and both stacks. A valid OK makes export immediately available when the existing export guards pass. An unchanged operation with current, valid geometry closes without a transition or any change to its History position. An older accepted definition awaiting geometry can obtain it on OK while keeping its existing identity. Drawing regeneration continues to use the accepted applied inputs. [Drawing continuation](MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#drawing-panel-sources)
+
+## Construction group ownership
+
+The user approved this contract for TB, W, S, and future group tools. The implementation awaits user browser acceptance. Each new session accepts one group, including single-pair sessions, automatically continued pairs, and pairs added explicitly. TB and W share manual Tab width and automatic mode across the group. S shares slot settings. A new pair inherits the current group's settings. Automatic values derive from each pair's own panel relationship.
+
+History opens the exact source operation and allows shared parameter edits. The accepted member list, edge assignments and A/B roles are fixed. To change the pairs, delete the group and create new groups. Confirmed deletion evaluates the remaining source from the accepted frame, including when a draft was open. Successful deletion discards that draft and removes the group record, definitions, assignments and chronology entry together. Other claims on shared edges survive. If evaluation fails, the accepted frame and tape remain intact with guidance to repair the source or remaining operations. Undo and Redo restore the exact accepted frames.
+
+Legacy standalone entries keep their IDs and remain individually addressable. Existing groups retain their membership, order, and stored values. The inspector identifies mixed stored settings. Only an explicit shared edit updates the changed field across the group. Derived automatic sizes can differ across members.
 
 ## Historical TB lifecycle correction — #654
 

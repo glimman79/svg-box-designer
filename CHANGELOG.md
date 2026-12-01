@@ -1,6 +1,8 @@
 # Unreleased
 
-## BOX — Automatic Apply on OK (pending review and user browser acceptance)
+## BOX — Automatic Apply on OK (merged #658 and user accepted)
+
+All six user browser checks passed on 2026-12-01 at `89f5e46326301d055936346ba42fda764cc26dee`. [PR #658](https://github.com/glimman79/svg-box-designer/pull/658)
 
 - OK evaluates TB, Wall and Slot using the latest parameters and assignments. A valid result is accepted in one Undo step and can be exported immediately when the existing export requirements are met. Apply remains available for preview.
 

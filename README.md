@@ -8,7 +8,7 @@ SVG Box Designer is a browser-based React application for drawing semantic 2D sk
 - **Box / Construction** imports or starts an SVG document, identifies panels and selectable straight edges, and applies Panel Manager, TB (Top/Bottom finger-joint), W (Wall), and S (Slot) workflows. Generated geometry is composed, reconciled, manufacturing-compensated for clearances and kerf, previewed, and exported as SVG.
 - **Puzzle** is reserved in the workspace selector but is **not implemented**.
 
-**Drawing panels in BOX.** Finish a Sketch containing closed Line profiles, open BOX and choose **Panel Manager**. Assign a positive thickness to each panel and click **Apply**. With several eligible Sketches, use **Work on** to choose an approved source for construction. Compatible edits to existing closed Line panels can regenerate applied construction. Changes to panel topology require review. Imported SVGs retain their independent workflow. [Geometry support and source review](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#drawing-panel-sources)
+**Drawing panels in BOX.** Finish a Sketch containing closed Line profiles, open BOX and choose **Panel Manager**. Assign a positive thickness to each panel and click **Apply**. With several eligible Sketches, click an approved source on the BOX canvas or choose it in Panel Manager. Compatible edits to existing closed Line panels can regenerate applied construction. Changes to panel topology require review. Imported SVGs retain their independent workflow. [Geometry support and source review](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#drawing-panel-sources)
 
 **Sketch History (pending user browser acceptance).** In neutral 2D Drawing, choose **New Sketch** on the left toolbar to start a Sketch. Choose **Finish Sketch** in the right inspector to return to the grid and enable BOX. Each completed Sketch has its own subdued color and a matching named entry in the shared bottom History row.
 
@@ -100,11 +100,13 @@ The repository also has focused `test:*` and `diagnose:*` scripts. Run the relev
 
 1. Start with the empty box document or import a supported SVG.
 2. Apply Panel Manager so detected panels have construction thickness authority.
-3. Author TB, W, or S relationships by assigning source edges and roles.
-4. Use **Apply** to preview and **OK** to accept, or **Cancel** to discard the session.
+3. Assign A/B edge pairs with TB, W, or S.
+4. Use **Apply** for an optional preview, **OK** to evaluate and accept the current session, or **Cancel** to discard it.
 5. Export the accepted geometry for the working source when the export requirements are satisfied.
 
-This PR makes OK evaluate the latest TB/W/S inputs automatically. User browser acceptance is pending. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md#automatic-apply-on-ok)
+Automatic evaluation on OK was merged in #658 and accepted on 2026-12-01 after six user browser checks. [PR #658](https://github.com/glimman79/svg-box-designer/pull/658)
+
+The approved group ownership and History update awaits user browser acceptance. Click a group to inspect its pairs and edit shared settings. Hover its History entry to see its annotations and generated contributions. Delete acts on the entire selected group. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 
 Imported SVG parsing supports common straight-edged SVG primitives and straight path commands. The construction pipeline, rather than connection labels alone, owns generated finger-joint/Wall/Slot output.
 
