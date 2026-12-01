@@ -784,8 +784,14 @@ function ProjectWorkspace({ projectOwner, position }: {
   const finishGroup = (tool: GroupTool) => {
     const draft = projectOwner.getPublication().constructionDraft;
     if (draft?.tool !== tool || renderEpoch !== projectOwner.getEpoch()) return;
-    commitConstruction(`Finish ${tool} group`, before =>
-      finishConstructionSession(before, draft, getBoxScope(projectOwner.getSnapshot()).box), 'finish');
+    commitConstruction(`Finish ${tool} group`, before => {
+      const accepted = getBoxScope(projectOwner.getSnapshot()).box;
+      const finished = finishConstructionSession(before, draft, accepted);
+      // Compare fresh output against the accepted snapshot for an unchanged reopen,
+      // including when the draft preview showed inputs the user later reverted.
+      const candidate = { ...finished, generatedGeometrySnapshot: accepted.generatedGeometrySnapshot };
+      return prepareAppliedGeometry(candidate, accepted);
+    }, 'finish');
     if (!projectOwner.getPublication().constructionDraft) {
       setActiveTool('select');
       setInspectedEntryId(null);
@@ -917,48 +923,54 @@ function ProjectWorkspace({ projectOwner, position }: {
     }));
   };
 
+  const prepareAppliedGeometry = (before: BoxStateSource, debugFrame = before): BoxStateSource => {
+    const { svgModel, edgeAssignments, panelManager, activeTBGroup, completedTBGroups, activeWallGroup, completedWallGroups,
+      activeSGroup, assignmentTargetConnectionId, displayConnectionId, selectedEdgeId, workflowGroupOrder,
+      projectSettings, lastAppliedManufacturingSettings } = before;
+    if (!panelManager.isApplied) throw new Error('Apply Panel Manager before applying or exporting workflow geometry.');
+    const generated = evaluateAppliedGeometry(before, panelCompositionAuthorityMode, selectAppliedSnapshot);
+    const { connections: nextConnections, tbGeneratedItems, wGeneratedItems, sGeneratedItems,
+      items: nextGeneratedGeometryItems } = generated;
+    const panelCompositionModel = before.generatedGeometrySnapshot.metadata.panelCompositionModel ?? 'legacy';
+    if (import.meta.env.DEV) {
+      // Tie the capture to the source frame, which can outlive a finalized candidate.
+      geometryRuntimeDebugCaptureRef.current = new WeakRef(debugFrame);
+      debugCaptures.set(debugFrame, {
+        schema: 'wall-v2-runtime-debug-b3.7', capturedAt: new Date().toISOString(),
+        authoredState: { svgModel, edgeAssignments, connections: nextConnections, panelManager,
+          activeTBGroup, completedTBGroups, activeWallGroup, completedWallGroups, activeSGroup,
+          assignmentTargetConnectionId, displayConnectionId, selectedEdgeId, activePanelId, activeHoleId,
+          workflowGroupOrder, projectSettings, lastAppliedManufacturingSettings,
+          panelCompositionModel, existingGeneratedGeometryItems: before.generatedGeometrySnapshot.generatedGeometry },
+        applyInput: { tbGeneratedItems, wGeneratedItems, sGeneratedItems, combinedGeneratedItems: nextGeneratedGeometryItems },
+        authorityContext: { mode: panelCompositionAuthorityMode, panelCompositionModel,
+          contributorRegistryIdentity: geometryContributorRegistryIdentity(),
+          assemblyDiagnostics: assembleGeneratedGeometryDiagnostics(svgModel, nextGeneratedGeometryItems) },
+        downstreamExceptions: probeGeometryDownstreamExceptions(svgModel, nextGeneratedGeometryItems),
+      });
+    }
+    const snapshot = generated.snapshot;
+    const appliedInputs = appliedGeometryInputs(before, nextConnections);
+    const settings = haveProjectSettingsChanged(projectSettings, lastAppliedManufacturingSettings)
+      ? projectSettings : lastAppliedManufacturingSettings;
+    if (!before.constructionNeedsApply && !panelManager.needsGeometryApply && !before.dependencyDiagnostics?.length && before.appliedGeometryInputs
+      && projectDataEqual(appliedInputs, before.appliedGeometryInputs)
+      && (!svgModel.drawingSource || before.generatedGeometryDrawingRevision === svgModel.drawingSource.geometryRevision)
+      && snapshot === before.generatedGeometrySnapshot && settings === lastAppliedManufacturingSettings
+      && projectDataEqual(nextConnections, before.connections)) return before;
+    return { ...before, connections: nextConnections, generatedGeometrySnapshot: snapshot, lastAppliedManufacturingSettings: settings,
+      ...(svgModel.drawingSource && { generatedGeometryDrawingRevision: svgModel.drawingSource.geometryRevision }),
+      ...(before.constructionNeedsApply && { constructionNeedsApply: undefined }),
+      appliedGeometryInputs: appliedInputs,
+      dependencyDiagnostics: [],
+      ...(panelManager.needsGeometryApply && { panelManager: { ...panelManager, needsGeometryApply: false } }) };
+  };
+
   const applyPanelPaths = () => {
     const result = boxTransactions.transact('Apply geometry', before => {
-      const { svgModel, edgeAssignments, panelManager, activeTBGroup, completedTBGroups, activeWallGroup, completedWallGroups,
-        activeSGroup, assignmentTargetConnectionId, displayConnectionId, selectedEdgeId, workflowGroupOrder,
-        projectSettings, lastAppliedManufacturingSettings } = before;
-      if (!panelManager.isApplied) throw new Error('Apply Panel Manager before applying or exporting workflow geometry.');
       const draft = projectOwner.getPublication().constructionDraft;
       if (draft) finishConstructionSession(before, draft, getBoxScope(projectOwner.getSnapshot()).box, true);
-      const generated = evaluateAppliedGeometry(before, panelCompositionAuthorityMode, selectAppliedSnapshot);
-      const { connections: nextConnections, tbGeneratedItems, wGeneratedItems, sGeneratedItems,
-        items: nextGeneratedGeometryItems } = generated;
-      const panelCompositionModel = before.generatedGeometrySnapshot.metadata.panelCompositionModel ?? 'legacy';
-      if (import.meta.env.DEV) {
-        geometryRuntimeDebugCaptureRef.current = new WeakRef(before);
-        debugCaptures.set(before, {
-          schema: 'wall-v2-runtime-debug-b3.7', capturedAt: new Date().toISOString(),
-          authoredState: { svgModel, edgeAssignments, connections: nextConnections, panelManager,
-            activeTBGroup, completedTBGroups, activeWallGroup, completedWallGroups, activeSGroup,
-            assignmentTargetConnectionId, displayConnectionId, selectedEdgeId, activePanelId, activeHoleId,
-            workflowGroupOrder, projectSettings, lastAppliedManufacturingSettings,
-            panelCompositionModel, existingGeneratedGeometryItems: before.generatedGeometrySnapshot.generatedGeometry },
-          applyInput: { tbGeneratedItems, wGeneratedItems, sGeneratedItems, combinedGeneratedItems: nextGeneratedGeometryItems },
-          authorityContext: { mode: panelCompositionAuthorityMode, panelCompositionModel,
-            contributorRegistryIdentity: geometryContributorRegistryIdentity(),
-            assemblyDiagnostics: assembleGeneratedGeometryDiagnostics(svgModel, nextGeneratedGeometryItems) },
-          downstreamExceptions: probeGeometryDownstreamExceptions(svgModel, nextGeneratedGeometryItems),
-        });
-      }
-      const snapshot = generated.snapshot;
-      const appliedInputs = appliedGeometryInputs(before, nextConnections);
-      const settings = haveProjectSettingsChanged(projectSettings, lastAppliedManufacturingSettings)
-        ? projectSettings : lastAppliedManufacturingSettings;
-      if (!before.constructionNeedsApply && !panelManager.needsGeometryApply && !before.dependencyDiagnostics?.length && before.appliedGeometryInputs
-        && projectDataEqual(appliedInputs, before.appliedGeometryInputs)
-        && snapshot === before.generatedGeometrySnapshot && settings === lastAppliedManufacturingSettings
-        && projectDataEqual(nextConnections, before.connections)) return before;
-      return { ...before, connections: nextConnections, generatedGeometrySnapshot: snapshot, lastAppliedManufacturingSettings: settings,
-        ...(svgModel.drawingSource && { generatedGeometryDrawingRevision: svgModel.drawingSource.geometryRevision }),
-        ...(before.constructionNeedsApply && { constructionNeedsApply: undefined }),
-        appliedGeometryInputs: appliedInputs,
-        dependencyDiagnostics: [],
-        ...(panelManager.needsGeometryApply && { panelManager: { ...panelManager, needsGeometryApply: false } }) };
+      return prepareAppliedGeometry(before);
     });
     reportBoxResult(result, 'Unable to apply geometry.');
   };

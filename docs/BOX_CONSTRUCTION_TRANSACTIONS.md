@@ -2,13 +2,19 @@
 
 Base: `eea45842586ba96b522162356a9b20b1f7692b04` (#641), verified directly with GitHub on 19 November 2026. Review and personal acceptance are pending.
 
-## Shared construction lifecycle (review branch, user acceptance pending)
+## Shared construction lifecycle
 
-New TB, W and S groups, standalone connections and edits opened from History use one source-bound draft in the global owner. Apply stages a validated preview. OK accepts the definition and any staged output together in one global transition. Export requires the accepted inputs to match the applied geometry. Cancel or Escape discards the draft and preserves both history stacks. An unchanged completed operation closes with zero transitions. Legacy accepted definitions retain their identities.
+Merged #657 was browser-tested and accepted by the user. Groups, standalone connections and edits opened from History use one source-bound draft in the global owner. Apply stages a validated preview. OK is the acceptance boundary. Cancel or Escape discards the draft and preserves both history stacks exactly. Open editors handle Escape first. This supersedes W/S first-action acceptance and resumable W/S authoring for new sessions. [Workspace UI contract](GLOBAL_WORKSPACE_UI_SPECIFICATION.md#consistent-tool-exit)
 
-## Earlier TB lifecycle correction (2026-11-26)
+## Automatic Apply on OK
 
-The [current approved TB contract](GLOBAL_WORKSPACE_UI_SPECIFICATION.md#consistent-tool-exit) supersedes the historical inventory below for new TB sessions. Start, assignments, parameters and Apply are staged in the project owner’s temporary frame. Escape discards the frame without changing accepted definitions or either global stack. Finish validates complete A/B connections, removes the unused trailing definition and commits one group/History entry in one global transition. Apply before OK stages output; OK accepts it, and cancellation restores the previous accepted output. Existing completed or legacy accepted groups are preserved. Review and user browser acceptance remain pending. W/S boundaries are unchanged.
+**Approved requirement. This PR implements it, with user browser acceptance pending.** For imported SVG and Drawing, Apply is optional and previews strict geometry without changing permanent History or Undo/Redo. OK validates and finalizes group membership, removes unused trailing placeholders, and evaluates the latest authored parameters, assignments and current source. It accepts the definitions and matching applied inputs, geometry, manufacturing settings and diagnostics in one owner transition. This supersedes the earlier requirement to allow OK to accept definitions awaiting geometry and the #657 behavior of accepting a previously staged preview.
+
+A failed OK reports the reason, leaves the session open and preserves its last successful preview, the accepted project and both stacks. A valid OK makes export immediately available when the existing export guards pass. An unchanged operation with current, valid geometry closes without a transition or any change to its History position. An older accepted definition awaiting geometry can obtain it on OK while keeping its existing identity. Drawing regeneration continues to use the accepted applied inputs. [Drawing continuation](MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#drawing-panel-sources)
+
+## Historical TB lifecycle correction — #654
+
+Start, assignments, parameters and Apply first became provisional for TB. Escape or Cancel discarded the session, and Finish accepted it in one step after validating paired edges and removing unused automatic continuations. At that checkpoint W/S retained their first-action acceptance. The shared lifecycle above supersedes that boundary.
 
 ## Historical production mutation inventory
 
@@ -32,7 +38,7 @@ Every construction row below edits authoring data. All retain the last applied g
 
 There is no independent connection Delete command. Definition deletion occurs during Finish. Import and Clear remain lifecycle operations. Panel Manager, manufacturing and geometry Apply are documented in [the BOX adapter](BOX_TRANSACTION_ADAPTER.md).
 
-## Publication and restore
+## Historical publication and restore
 
 App's `commitConstruction(label, prepare)` passes the preparation function and the source-free local history callback to the existing `createBoxTransactionAdapter(owner).transact` API. It checks source identity and Panel Manager admission against the current owner. Tool dispatch opens the adapter at the top level. Edge, role, removal and property helpers return complete candidates. Group helpers run inside that same preparation. Each accepted result contains the original Drawing document, all BOX authorities and separate target, display and selected-edge fields. The core assigns BOX metadata and detaches new mutable nodes. App releases the provisional transition after inspecting the outcome.
 
@@ -46,7 +52,7 @@ An authored click that fails validation keeps the prior target, display and sele
 
 All independent construction authoring entry points identified above use the BOX transaction boundary. The current toolbar and keyboard still execute each module's local history (BOX 10, Drawing 100). The shared History region still navigates workflows. A future persistent 30-transition owner must coordinate cross-module restore, restored module activation, gesture interruption, lifecycle resets and navigation that preserves Redo. Local snapshots omit SVG source and can fall back to the legacy selected label. The complete frames already retain source and explicit null restoration fields separately. Stage C is open.
 
-## Verification
+## Historical verification
 
 The production-handler suite observes the actual adapter and owner, checks every before/after frame field against its published root by identity, traverses each hypothetical transition with the pure history core, and walks the local stacks through Start, assignment, continuation, properties and Finish. It exercises stale roots, a replaced SVG with the same edge IDs, enclosing batches, reentrant calls, a late helper failure, duplicate relationships, role conflicts, invalid values and rejected/no-op/accepted Redo branches.
 
@@ -100,7 +106,7 @@ npm run test:drawing-transaction-adapter:browser
 
 Chromium exercised import and locking, both PM actions, all three workflows, local traversal, mixed Apply, rejected incomplete-S Apply, shared-edge removal, module switching and restored Redo. The baseline S characterization above used the mounted application before the first repository edit. The user previously verified the Kerf/Redo correction in #641. Its rejected Panel Manager Apply case has automated Chromium coverage. Personal acceptance of PR 6 is pending. The previously reported rare Arc empty/blind Undo limitation remains outside this change.
 
-## USER TESTING / USER-VISIBLE CHANGES
+## Historical user testing and user-visible changes
 
 **A. New functionality.** The existing controls cover every changed interaction. This PR adds no tool or geometry operation.
 

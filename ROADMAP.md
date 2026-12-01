@@ -1,15 +1,18 @@
 # SVG Box Designer roadmap
 
-## Approved next corrections — user findings after merged PR #649 (2026-11-25)
+## Current BOX and Drawing work
 
-**History and tool lifecycle are merged. Stage E.1 dependency continuation is implemented on the review branch and automatically tested; user acceptance is pending. Incomplete-contour Panel Manager warnings and the full dependency engine remain planned.**
+**Accepted.** Narrow Stage E.1 isolates failures during regeneration of compatible closed Line panels. Affected operations keep their History identities and diagnostics, while unrelated sources and compatible output remain visible. Mixed TB/W/S composition and the shared construction draft lifecycle are accepted through #657. Broader Stage E and History UI work remain open. [Dependency contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#approved-update-target--sketch-to-box-dependency-continuity-and-panel-manager-diagnostics-2026-11-25) · [Checkpoint history](PROJECT_HISTORY.md#box-lifecycle-and-drawing-dependency-checkpoint--november-2026)
 
-The user verified interleaved chronology, source hover/activation and viewport stability, but reported material gaps in the current BOX/Sketch contract. Plan the work as two focused slices rather than another all-in-one rewrite:
+**Current approved task, pending user acceptance.** Automatically evaluate the latest authoring on TB/W/S OK and accept the matching output in the same global Undo transition. Keep Apply available as preview. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md#automatic-apply-on-ok)
 
-1. **History and tool lifecycle:** one History entry per meaningful TB/W/S authoring **group** (not per TB1/TB2 connection), globally interleaved by actual creation; preserve stable IDs and Undo/Redo. Reopened historical groups must expose OK. Escape cancels transient selections/tools consistently in Drawing and BOX.
-2. **Narrow Stage E dependency continuation:** Dimension/Constraint edits to the *same* supported panel topology preserve Panel Manager approval, panel/edge identity and TB/W/S definitions, re-evaluate compatible output, and show a **red `!`/triangle and diagnostic code on affected History entries** when updates fail. New/replaced/removed panels or topology changes require PM review; incomplete panel candidates receive PM warnings, not fabricated panel eligibility. Unchanged Sketches and valid manufacturing output remain intact.
+### Next in order
 
-Details and acceptance boundaries: [multi-Sketch dependency contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#approved-update-target--sketch-to-box-dependency-continuity-and-panel-manager-diagnostics-2026-11-25) and [History/UI contract](docs/GLOBAL_WORKSPACE_UI_SPECIFICATION.md#approved-correction-target--history-groups-diagnostics-ok-and-escape-2026-11-25). Current PR #649 behavior must not be marked user-accepted as a whole. Native Save/Open, general Stage E scheduling/repair, curved manufacturing profiles and multi-source export remain separate future stages.
+1. Group-specific History highlighting.
+2. Automatic diagnostic warning presentation after Finish Sketch.
+3. Incomplete-contour Panel Manager warnings.
+4. Final documentation synchronization and focused Markdown shortening and audit.
+5. Stage D native Save/Open.
 
 ## Stage C.2 PR 5 — BOX interaction and permanent chronological History
 
@@ -1087,7 +1090,7 @@ the forward product concept is **P = Pattern**, with no P1 subtype.
 
 | Tool or capability | Status | Current baseline and forward scope |
 | --- | --- | --- |
-| TB — Top / Bottom | **IMPLEMENTED** | The existing paired-edge workflow and generated finger-joint behavior are satisfactory for the present roadmap. No specific new TB development is defined here. |
+| TB — Top / Bottom | **IMPLEMENTED** | The existing paired-edge workflow and generated finger-joint behavior are satisfactory for the present roadmap. The shared OK behavior is tracked in the current task above. |
 | W — Wall | **PARTIALLY IMPLEMENTED** | W-A/W-B authoring, TB-related role guidance, and TB-equivalent physical generation exist. Unequal-length positioning remains future work. |
 | S — Slot | **PARTIALLY IMPLEMENTED** | Paired slot/tab relationships, offsets, and panel-thickness-derived depth/length behavior exist. Crossing internal-wall slots and unequal-length positioning remain future work. |
 | J — Joint | **PLANNED / NOT YET IMPLEMENTED** | Join two straight edges that physically meet, using a user-selected joint type. |
@@ -1285,8 +1288,7 @@ long-term recommendation; current code remains unchanged.
 
 The sequence below is a **proposed planning structure, not a mandated release schedule**.
 Lettered product stages are separate from the accepted Circle/Arc Stages 0–6 above.
-All are **PLANNED / NOT STARTED**, with technical design required; none is completed or
-begun by recording this vision.
+The status column records the scope delivered so far and the remaining design work.
 
 | Stage | Status | Scope and dependency |
 | --- | --- | --- |
@@ -1294,7 +1296,7 @@ begun by recording this vision.
 | B — Global project/history architecture design | **PLANNED / NOT STARTED — DESIGN REQUIRED** | Define ownership, stable operation/entity identities, persistent editable operation model, parameter bindings, transaction/restore integration and dependency/evaluation interfaces. Require one logical action for source edits and all automatic async consequences; compare pending contracts. Separate 30-step Undo from permanent construction history. Analyze migration without changing accepted Drawing/BOX semantics or deferred Arc status. |
 | C — Global history implementation | **GLOBAL TIMELINE IMPLEMENTED — #643 and #644 merged, workspace navigation user verified** | After B, implement shared project ownership and 30 reversible edits and workspace switches in total; reserve complete operation/relationship/evaluation state plus pending-action admit/finalize/suspend/resume/abandon and lifecycle guards, preserving compatibility with E's responsive-authoring contract; synchronous actions seal immediately. A new deliberate switch branches after Undo. Edit traversal restores exact outcomes and opens the associated module. Proposed distinct C.2 below supplies permanent operation maintenance and current-settings navigation; C does not implement the full E engine. Preserve accepted CAD transactions. |
 | D — Native Save/Open | **PLANNED / NOT STARTED** | After B, C restore and the proposed C.2 operation foundation, preserve complete editable module state, operations/order/parameters, identities, relationships, suppression/diagnostics and authority artifacts. Open Project starts empty executable Undo/Redo; SVG Import always targets BOX. No replay on Open; reject stale callbacks. Save is separate from Export; disk UI preferences remain open. |
-| E — Geometry transfer and dependencies | **PLANNED / NOT STARTED — DESIGN REQUIRED** | Build on C/C.2/D; implement tracking, Drawing→BOX/Puzzle transfer, controlled regeneration, warning/error propagation, reference repair and downstream operation management. Refine dependency-aware concurrency/scheduling for responsive unrelated authoring while preserving each accepted action's Undo position. Option A retains valid source edits, updates compatible branches and preserves failed/blocked definitions and unaffected authored work. Automatic results finalize their originating action without a second Undo position. Exact outcomes restore without replay; gate invalid manufacturing output. |
+| E — Geometry transfer and dependencies | **PARTIALLY IMPLEMENTED — narrow E.1 accepted, broader design required** | Build on C/C.2/D; implement tracking, Drawing→BOX/Puzzle transfer, controlled regeneration, warning/error propagation, reference repair and downstream operation management. Refine dependency-aware concurrency/scheduling for responsive unrelated authoring while preserving each accepted action's Undo position. Option A retains valid source edits, updates compatible branches and preserves failed/blocked definitions and unaffected authored work. Automatic results finalize their originating action without a second Undo position. Exact outcomes restore without replay; gate invalid manufacturing output. |
 | F — Simple 3D Modeling | **PLANNED / NOT STARTED — DESIGN REQUIRED** | Extend B–E with editable profile/extrusion definitions, positioning/rotation and simple assemblies. Closed profiles form solids; open Lines/Arcs form surfaces or optionally thickened walls. Exploded View and Flatten to 2D are distinct. Kernel/topology/constraint/rendering and curved/developable flattening require design; no high-end freeform/loft/general CAD commitment. |
 | G — Puzzle | **PLANNED / NOT STARTED — DESIGN REQUIRED** | Integrate Drawing geometry with a separate downstream module and project history, persistence and dependencies. Preserve section 2 commitments; algorithms, joint types, manufacturing settings and UI remain unselected. BOX is not a prerequisite. |
 

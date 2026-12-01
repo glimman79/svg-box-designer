@@ -131,17 +131,20 @@ test('legacy accepted incomplete S blocks Panel Manager regeneration and preserv
   assert.ok(history.redo.length);
 });
 
-test('production TB/W/S completion, workflow creation and restoration retain authoring/order without implicit geometry Apply',()=>{
+test('production TB/W/S completion, workflow creation and restoration retain authoring/order with matching geometry on OK',()=>{
   const {projectOwner:owner,context:c}=harness(); const before=owner.getSnapshot(), generated=before.box.generatedGeometrySnapshot;
   c.startGroup('TB'); c.finishGroup('TB'); assert.equal(owner.getSnapshot().box.activeTBGroup.isActive,false);
   c.startGroup('S'); c.finishGroup('S'); assert.equal(owner.getSnapshot().box.activeSGroup.isActive,false);
   c.startGroup('W'); c.finishGroup('W'); assert.equal(owner.getSnapshot().box.activeWallGroup.isActive,false);
   assert.equal(owner.getSnapshot().box.completedWallGroups.at(-1).groupId,'w-current');
+  const accepted=owner.getSnapshot();
+  assert.notEqual(accepted.box.generatedGeometrySnapshot,generated);
+  assert.deepEqual(accepted.box.appliedGeometryInputs,api.appliedGeometryInputs(accepted.box));
   c.startGroup('TB'); assert.equal(owner.getBoxScope().box.activeTBGroup.isActive,true);
   const group=owner.getBoxScope().box.activeTBGroup; assert.ok(owner.getBoxScope().box.connections[group.connectionIds[0]]);
   assert.ok(Number.isFinite(owner.getBoxScope().box.workflowGroupOrder[group.groupId]));
   c.startGroup('S'); assert.equal(owner.getBoxScope().box.activeSGroup.isActive,true);
-  assert.equal(owner.getSnapshot().box.generatedGeometrySnapshot,generated);
+  assert.equal(owner.getSnapshot(),accepted);
   c.undoLastEdit(); c.redoLastEdit(); assert.equal(owner.getSnapshot().box.activeSGroup.isActive,false);
 });
 
