@@ -1,27 +1,28 @@
 # SVG Box Designer
 
-SVG Box Designer is a browser-based React application for drawing semantic 2D sketch geometry and turning Drawing and imported SVG panels into fabrication-ready box geometry. It combines a constraint-aware Drawing workspace with SVG panel, connection, composition, compensation, preview, and export workflows.
+SVG Box Designer is a browser-based React application for drawing semantic 2D sketch geometry and turning closed Drawing and imported Sketch panels into fabrication-ready box geometry. It combines a constraint-aware Drawing workspace with SVG panel, connection, composition, compensation, preview, and export workflows.
 
 ## Application areas
 
 - **2D Drawing** provides a constraint-aware SVG CAD canvas. Line/Profile use shared persistent `SketchPoint` topology; Circle persists `centerPointId + radius`; Arc now canonically persists `centerPointId + radius + startPointId + endPointId + orientation`. Arc authoring remains Start → End → Form Point, with the form point discarded after deriving the circumcircle and directed branch. Restore validates canonical Arc records; obsolete Arc formats and derived-center references are no longer supported after Stage 5.3A. Circle and Arc share Circular Support and circular-radius solver infrastructure; Circle dimensions present diameter Ø while Arc dimensions present radius R. Arc own-grip Direct Manipulation was restored by merged Stage 4 PR #613; Stage 4, including 4.2 Coincidence and 4.3 performance, is ACCEPTED after Mikael’s manual browser tests.
-- **Box / Construction** imports or starts an SVG document, identifies panels and selectable straight edges, and applies Panel Manager, TB (Top/Bottom finger-joint), W (Wall), and S (Slot) workflows. Generated geometry is composed, reconciled, manufacturing-compensated for clearances and kerf, previewed, and exported as SVG.
+- **Box / Construction** imports supported SVG geometry as Sketches and identifies panels and selectable straight edges, and applies Panel Manager, TB (Top/Bottom finger-joint), W (Wall), and S (Slot) workflows. Generated geometry is composed, reconciled, manufacturing-compensated for clearances and kerf, previewed, and exported as SVG.
 - **Puzzle** is reserved in the workspace selector but is **not implemented**.
 
-**Drawing panels in BOX.** Finish a Sketch containing closed Line profiles, open BOX and choose **Panel Manager**. Assign a positive thickness to each panel and click **Apply**. With several eligible Sketches, click an approved source on the BOX canvas or choose it in Panel Manager. Compatible edits to existing closed Line panels can regenerate applied construction. Changes to panel topology require review. Imported SVGs retain their independent workflow. [Geometry support and source review](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#drawing-panel-sources)
+**Drawing panels in BOX.** Finish a Sketch containing closed Line profiles, open BOX and choose **Panel Manager**. Assign a positive thickness to each panel and click **Apply**. With several eligible Sketches, click an approved source on the BOX canvas or choose it in Panel Manager. Compatible edits to existing closed Line panels can regenerate applied construction. Changes to panel topology require review. Existing independent legacy SVG sources keep their BOX workflow. [Geometry support and source review](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#drawing-panel-sources)
+
+**SVG import and BOX zoom-out (pending user browser acceptance).** Import a straight SVG in BOX to add an editable Sketch alongside earlier work. Review closed panels in Panel Manager. Open geometry stays visible and editable. Double-click the Sketch in History to edit it in Drawing. In BOX, zoom out with the wheel or buttons and use Fit to frame the full layout. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
 
 **Sketch History (pending user browser acceptance).** In neutral 2D Drawing, choose **New Sketch** on the left toolbar to start a Sketch. Choose **Finish Sketch** in the right inspector to return to the grid and enable BOX. Each completed Sketch has its own subdued color and a matching named entry in the shared bottom History row.
 
 Double-click the entry or a Line, Circle or Arc to edit its current Sketch. Choose a name if several Sketches meet at the pointer. The left **Open** selector also lists existing Sketches. While editing, other Sketches appear grey and the active Sketch retains its selection, constraint and Dimension colors. BOX keeps its workflow-group controls beside the Sketch entries. [Sketch navigation and colors](docs/SKETCH_OPERATION_FOUNDATION.md#history-and-visualization)
 
-Drawing and BOX share one 30-step Undo/Redo history. PR #644 added reversible Drawing/BOX switches. For example, after drawing a Line, finishing its Sketch and opening BOX, Undo returns to Drawing with the Line visible. Undo again removes the Line. A new switch after Undo starts a new branch. Replacing an SVG is a BOX edit. Clear Without Saving empties both workspaces and starts a fresh history in neutral Drawing. [Manual checks](docs/GLOBAL_HISTORY_CUTOVER.md#user-testing--user-visible-changes)
+Drawing and BOX share one 30-step Undo/Redo history. PR #644 added reversible Drawing/BOX switches. For example, after drawing a Line, finishing its Sketch and opening BOX, Undo returns to Drawing with the Line visible. Undo again removes the Line. A new switch after Undo starts a new branch. An SVG import adds one finished Sketch in a single BOX Undo step. Clear Without Saving empties both workspaces and starts a fresh history in neutral Drawing. [Manual checks](docs/GLOBAL_HISTORY_CUTOVER.md#user-testing--user-visible-changes)
 
 **Approved future direction — not implemented:** an optional connected workflow of
 **3D Modeling → Unfold → 2D Drawing → BOX / Construction**, with BOX/Puzzle as parallel destinations
 and Drawing also usable independently. Simple 3D Modeling will focus on profile
 extrusion. The project now holds one permanent operation per Sketch. Repeated Line dimension edits update that Sketch, and its operation survives Undo eviction. Native Save/Open and traceable downstream
-updates are also future work. Current SVG import/export serves BOX,
-and native Save/Open is not available. Successful Open
+updates are also future work. SVG import and export are available in BOX. Native Save/Open remains planned. Successful Open
 preserves saved operations/relationships while starting empty executable Undo/Redo.
 Approved Option A keeps valid source edits and compatible updates while preserving failed
 downstream operations for repair. Stale/unvalidated output cannot silently be valid laser
@@ -105,6 +106,8 @@ The repository also has focused `test:*` and `diagnose:*` scripts. Run the relev
 5. Export the accepted geometry for the working source when the export requirements are satisfied.
 
 Automatic evaluation on OK was merged in #658 and accepted on 2026-12-01 after six user browser checks. [PR #658](https://github.com/glimman79/svg-box-designer/pull/658)
+
+Whole-Sketch History hover and working-source hover in BOX Select merged in #660. All four user browser checks passed on 2026-12-01 at `365ab7f1b5ae33a62fb590b3bf7165a86e7b0690`. [PR #660](https://github.com/glimman79/svg-box-designer/pull/660)
 
 Group ownership and History selection merged in #659. The user accepted all six browser checks on 2026-12-01. Click a group to inspect its pairs and edit shared settings. Hover its History entry to see its annotations and generated contributions. Delete acts on the entire selected group. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 

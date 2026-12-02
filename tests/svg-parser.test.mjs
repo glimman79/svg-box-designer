@@ -16,6 +16,8 @@ class TestElement {
     this.parentElement = parentElement;
     this.children = [];
   }
+  get localName() { return this.tagName; }
+  get namespaceURI() { return this.getAttribute('xmlns'); }
   getAttribute(name) {
     return this.attributes.find((attribute) => attribute.name === name)?.value ?? null;
   }
@@ -49,7 +51,8 @@ class TestElement {
   }
 }
 
-class TestDocument extends TestElement {}
+class TestDocument extends TestElement {
+  get documentElement() { return this.children[0]; }}
 
 const parseAttributes = (source) => Object.fromEntries(
   [...source.matchAll(/([:\w-]+)\s*=\s*"([^"]*)"/g)].map((match) => [match[1], match[2]]),

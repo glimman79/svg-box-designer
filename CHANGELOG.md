@@ -1,5 +1,16 @@
 # Unreleased
 
+## Drawing and BOX — Unified SVG import and zoom-out (pending user acceptance)
+
+- Each supported straight SVG adds a finished, editable Sketch, its BOX source and one global Undo step. Legacy BOX SVG and earlier Sketch sources retain their settings and output.
+- BOX wheel and button zoom-out use Drawing’s model-space limits and preserve aspect ratio and anchor. Fit can frame larger layouts. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
+
+## Drawing and BOX — Whole-Sketch hover (merged #660 and user accepted)
+
+All four user browser checks passed on 2026-12-01 at `365ab7f1b5ae33a62fb590b3bf7165a86e7b0690`. [PR #660](https://github.com/glimman79/svg-box-designer/pull/660)
+
+- History hover highlights an entire Sketch in both workspaces. The working Sketch can also highlight on the BOX canvas in Select.
+
 ## BOX — Group ownership and History selection (merged #659 and user accepted)
 
 All six user browser checks passed on 2026-12-01 at `b1f17358316b0a6f0ca0c8868eaaa6a77186ddfc`. [PR #659](https://github.com/glimman79/svg-box-designer/pull/659)

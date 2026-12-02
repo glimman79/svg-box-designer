@@ -6,15 +6,19 @@
 
 **Accepted in merged #659.** All six user browser checks passed on 2026-12-01 at `b1f17358316b0a6f0ca0c8868eaaa6a77186ddfc`. One session owns all authored pairs. TB/W/S groups share settings, lock accepted membership, and support whole-operation deletion and group-specific History hover. Future group tools follow the same ownership contract. [Construction transaction contract](docs/BOX_CONSTRUCTION_TRANSACTIONS.md)
 
+**Accepted in merged #660.** Sketch History hover highlights the whole Sketch in Drawing and BOX. BOX Select also highlights the working source on the canvas. All four user browser checks passed on 2026-12-01 at `365ab7f1b5ae33a62fb590b3bf7165a86e7b0690`. [PR #660](https://github.com/glimman79/svg-box-designer/pull/660)
+
+**Implemented and automatically tested, pending user browser acceptance.** The approved straight-geometry slice of unified SVG import appends one editable Sketch per import and uses the existing BOX review and dependency pipeline. It includes atomic global history and BOX/Drawing zoom-out parity. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
+
 ### Next in order
 
-1. Whole-Sketch highlighting from History in Drawing and BOX, plus working-source canvas hover in BOX Select. User browser acceptance is pending.
-2. Unified SVG-to-Sketch import. The approved direction is for BOX SVG import to create a persistent, editable Drawing Sketch that shares History and the BOX dependency pipeline with native Sketches. Resolve the design questions before implementation and stage the work as needed. [Import requirements](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#planned-unified-svg-to-sketch-import)
-3. Automatic diagnostic warning presentation after Finish Sketch.
-4. Incomplete-contour Panel Manager warnings.
-5. Documentation synchronization.
-6. Separate focused Markdown audit and shortening.
-7. Stage D native Save/Open.
+1. Automatic diagnostic warning presentation after Finish Sketch.
+2. Incomplete-contour Panel Manager warnings.
+3. Documentation synchronization.
+4. Separate focused Markdown audit and shortening.
+5. Stage D native Save/Open.
+
+Native Circle/Arc import, curved BOX transfer and the broader architecture stages remain future work.
 
 ## Stage C.2 PR 5 — BOX interaction and permanent chronological History
 
@@ -1299,7 +1303,7 @@ The status column records the scope delivered so far and the remaining design wo
 | A — Shared toolbar | **PLANNED / NOT STARTED** | Consistent top-bar module navigation, project commands (Open, Save, Export, Clear) and Undo/Redo; Fit stays only beside canvas zoom. Module tools use the left toolbar; relevant Apply/Finish Group controls are contextual on canvas. Use explained disabled states until correct behavior exists; do not expose Construction-only Clear as project-wide or isolated history as global. See the Global Workspace UI specification below. |
 | B — Global project/history architecture design | **PLANNED / NOT STARTED — DESIGN REQUIRED** | Define ownership, stable operation/entity identities, persistent editable operation model, parameter bindings, transaction/restore integration and dependency/evaluation interfaces. Require one logical action for source edits and all automatic async consequences; compare pending contracts. Separate 30-step Undo from permanent construction history. Analyze migration without changing accepted Drawing/BOX semantics or deferred Arc status. |
 | C — Global history implementation | **GLOBAL TIMELINE IMPLEMENTED — #643 and #644 merged, workspace navigation user verified** | After B, implement shared project ownership and 30 reversible edits and workspace switches in total; reserve complete operation/relationship/evaluation state plus pending-action admit/finalize/suspend/resume/abandon and lifecycle guards, preserving compatibility with E's responsive-authoring contract; synchronous actions seal immediately. A new deliberate switch branches after Undo. Edit traversal restores exact outcomes and opens the associated module. Proposed distinct C.2 below supplies permanent operation maintenance and current-settings navigation; C does not implement the full E engine. Preserve accepted CAD transactions. |
-| D — Native Save/Open | **PLANNED / NOT STARTED** | After B, C restore and the proposed C.2 operation foundation, preserve complete editable module state, operations/order/parameters, identities, relationships, suppression/diagnostics and authority artifacts. Open Project starts with empty executable Undo/Redo, restores stored results directly and rejects stale callbacks. BOX SVG import follows the separately [planned import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#planned-unified-svg-to-sketch-import). Save is separate from Export. Disk UI preferences remain open. |
+| D — Native Save/Open | **PLANNED / NOT STARTED** | After B, C restore and the proposed C.2 operation foundation, preserve complete editable module state, operations/order/parameters, identities, relationships, suppression/diagnostics and authority artifacts. Open Project starts with empty executable Undo/Redo, restores stored results directly and rejects stale callbacks. BOX SVG import follows the separately [Sketch import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import). Save is separate from Export. Disk UI preferences remain open. |
 | E — Geometry transfer and dependencies | **PARTIALLY IMPLEMENTED — narrow E.1 accepted, broader design required** | Build on C/C.2/D; implement tracking, Drawing→BOX/Puzzle transfer, controlled regeneration, warning/error propagation, reference repair and downstream operation management. Refine dependency-aware concurrency/scheduling for responsive unrelated authoring while preserving each accepted action's Undo position. Option A retains valid source edits, updates compatible branches and preserves failed/blocked definitions and unaffected authored work. Automatic results finalize their originating action without a second Undo position. Exact outcomes restore without replay; gate invalid manufacturing output. |
 | F — Simple 3D Modeling | **PLANNED / NOT STARTED — DESIGN REQUIRED** | Extend B–E with editable profile/extrusion definitions, positioning/rotation and simple assemblies. Closed profiles form solids; open Lines/Arcs form surfaces or optionally thickened walls. Exploded View and Flatten to 2D are distinct. Kernel/topology/constraint/rendering and curved/developable flattening require design; no high-end freeform/loft/general CAD commitment. |
 | G — Puzzle | **PLANNED / NOT STARTED — DESIGN REQUIRED** | Integrate Drawing geometry with a separate downstream module and project history, persistence and dependencies. Preserve section 2 commitments; algorithms, joint types, manufacturing settings and UI remain unselected. BOX is not a prerequisite. |

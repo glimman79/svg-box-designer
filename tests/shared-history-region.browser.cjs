@@ -111,11 +111,11 @@ const panels = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><r
       await overlay.getByRole('button', { name: 'Apply', exact: true }).click();
       assert.equal(await page.locator('.notice:not(.inline-notice)').count(), 0);
       await overlay.getByRole('button', { name: 'OK', exact: true }).click();
-      await history.getByRole('button', { name: new RegExp(`^${name} Group 1$`) }).waitFor();
+      await history.getByRole('button', { name: new RegExp(`^${name} Group 1 \\(Sketch 2\\)$`) }).waitFor();
     }
     const manufacturedBefore = await contours();
-    const tb = history.getByRole('button', { name: /^TB Group 1$/ });
-    const wall = history.getByRole('button', { name: /^W Group 1$/ });
+    const tb = history.getByRole('button', { name: /^TB Group 1 \(Sketch 2\)$/ });
+    const wall = history.getByRole('button', { name: /^W Group 1 \(Sketch 2\)$/ });
     await wall.click(); await page.locator('#compact-edge-tab-size').fill('13');
     await overlay.getByRole('button',{name:'OK',exact:true}).click();
     await undo().click(); // Retain a Redo branch with both completed groups.
@@ -128,7 +128,7 @@ const panels = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><r
     assert.equal(await redo().isEnabled(), true, 'workflow inspection preserves Finish Redo');
 
     for (let n = 0; n < 2; n++) {
-      await drawing(); assert.equal(await history.getByRole('button').count(), 4);
+      await drawing(); assert.equal(await history.getByRole('button').count(), 5);
       await box(); assert.equal(await redo().isEnabled(), false);
       assert.equal(await overlay.count(),0);
       await wall.click(); assert.equal(await wall.getAttribute('aria-pressed'),'true');
@@ -171,7 +171,7 @@ const panels = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><r
           assert.equal(layout.bottom, height); assert.ok(layout.canvasHeight >= 600); assert.ok(layout.height <= 42);
           assert.deepEqual(layout.tokens, { Small: ['20px', '4px', '2px', '10px', '12px', '44px'], Normal: ['24px', '5px', '3px', '11px', '14px', '48px'], Large: ['28px', '7px', '4px', '12px', '16px', '52px'] }[size]);
           if (module === 'box') { assert.equal(layout.controlHeight, { Small: 20, Normal: 24, Large: 28 }[size]); assert.equal(await tb.isVisible(), true); assert.equal(await wall.isVisible(), true); await wall.click(); assert.equal(await wall.getAttribute('aria-pressed'), 'true'); }
-          else assert.equal(await history.getByRole('button').count(), 4);
+          else assert.equal(await history.getByRole('button').count(), 5);
           matrix.push({ viewport: { width, height }, size, module, ...layout });
           if ((size === 'Normal' && width >= 1366) || (width === 1024 && size !== 'Normal')) await capture(`${module}-${width}-${size.toLowerCase()}`);
         }
@@ -197,13 +197,13 @@ const panels = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 100"><r
     const scroll = await track.evaluate(e => e.scrollLeft);
     assert.ok(scroll > 0); await capture('long-test-only-track');
     assert.equal(await overlay.innerText(),editorBeforeScroll);
-    await drawing(); assert.equal(await history.getByRole('button').count(), 154);
+    await drawing(); assert.equal(await history.getByRole('button').count(), 155);
     await box(); assert.equal(await track.evaluate(e => e.scrollLeft), scroll, 'BOX scroll context survives Drawing');
     assert.deepEqual({ contours: await contours(), view: await boxSvg.getAttribute('viewBox'), capabilities: await capabilities() }, beforeScroll);
     assert.equal(await overlay.count(),0,'navigation cancels the construction editor');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth || scrollX !== 0), false);
     await page.locator('[data-ui3-fixture]').evaluateAll(es => es.forEach(e => e.remove()));
-    assert.equal(await history.getByRole('button').count(), 4);
+    assert.equal(await history.getByRole('button').count(), 5);
     await drawing();
     const drawingViewBefore = await drawingSvg.getAttribute('viewBox'); const drawingGeometryBefore = await geometry(); const drawingHistoryBefore = await capabilities();
     await track.hover(); await page.mouse.wheel(600, 300); await track.click(); await track.dblclick();

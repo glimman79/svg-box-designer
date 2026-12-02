@@ -20,7 +20,7 @@ const assert = require('node:assert/strict');
     const notice = page.locator('.notice:not(.inline-notice)');
     const contours = () => page.locator('.final-contour-kerf-layer').innerHTML();
     const history = page.getByRole('complementary', {name:'Construction history'});
-    const revisit = name => history.getByRole('button', { name: new RegExp(`^${name} Group 1$`) }).click();
+    const revisit = name => history.getByRole('button', { name: new RegExp(`^${name} Group 1 \\(Sketch 1\\)$`) }).click();
     const edge = async index => {
       const point = await page.locator('.edge-hitbox').nth(index).evaluate(line => {
         const x = (+line.getAttribute('x1') + +line.getAttribute('x2')) / 2;
@@ -34,7 +34,7 @@ const assert = require('node:assert/strict');
     };
     async function traverseFinish(prefix) {
       await button(actions,'OK').click();
-      const entry=history.getByRole('button',{name:new RegExp('^'+prefix+' Group 1$')});
+      const entry=history.getByRole('button',{name:new RegExp('^'+prefix+' Group 1 \\(Sketch 1\\)$')});
       const id=await entry.getAttribute('data-operation-id');
       await undo.click(); assert.equal(await entry.count(),0);
       await redo.click(); assert.equal(await entry.getAttribute('data-operation-id'),id);
@@ -109,7 +109,7 @@ const assert = require('node:assert/strict');
     await button(modules,'2D Drawing').click();
     await undo.click(); assert.ok(await redo.isEnabled()); await redo.click();
     await button(modules,'Box / Construction').click();
-    const later=history.getByRole('button',{name:'S Group 2',exact:true});
+    const later=history.getByRole('button',{name:'S Group 2 (Sketch 1)',exact:true});
     await later.click(); assert.ok(await label('S2',2).isVisible()); assert.equal(await contours(),laterMixed);
     assert.equal(await button(overlay,'Remove').count(),0);
     assert.equal(await button(overlay,'Add pair').count(),0);
@@ -133,8 +133,8 @@ const assert = require('node:assert/strict');
     await edge(8); await edge(12); await edge(2); await edge(6);
     await button(actions,'OK').click();
     assert.deepEqual(await notice.allTextContents(),[]);
-    const first = history.getByRole('button',{name:'TB Group 1',exact:true});
-    const second = history.getByRole('button',{name:'TB Group 2',exact:true});
+    const first = history.getByRole('button',{name:'TB Group 1 (Sketch 1)',exact:true});
+    const second = history.getByRole('button',{name:'TB Group 2 (Sketch 1)',exact:true});
     const groupPresentation = page.locator('.construction-group-presentation');
     const historyId = locator => locator.getAttribute('data-operation-id');
     const displayedGroup = () => groupPresentation.getAttribute('data-history-operation-id');

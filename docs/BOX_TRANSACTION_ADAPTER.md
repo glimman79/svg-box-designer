@@ -1,5 +1,7 @@
 # Stage C PR 5 — BOX transaction boundary
 
+This checkpoint records the original BOX adapter. The current locked import appends a Drawing Sketch through the global project owner and preserves any legacy independent SVG. [Current import contract](MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
+
 Baseline verified on 18 November 2026 with `git ls-remote origin refs/heads/main`.
 The clean branch started at `0085f4e8738429dc124e5ea6eca99ae9a8ec4bbe`,
 which includes the capture, owner, history core and Drawing adapter from #637–#640.

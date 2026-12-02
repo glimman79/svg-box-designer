@@ -329,7 +329,7 @@ test('nested owner batch, changed owner during preparation, subscriber reentry a
   assert.equal(seen,2); assert.equal(c.undoStack.length,undo.length+2);
   assert.equal(owner.getSnapshot().box.connections.W1.properties.fingerWidthMm,7);
   Object.defineProperty(c,'svgModel',{value:before.box.svgModel});
-  c.boxTransactions.replaceSource(owner.beginBoxImport(), {...before.box.svgModel}, before.box.panelManager);
+  assert.equal(owner.importSvgSketch(owner.beginBoxImport(), api.makePopulatedProjectState().box.svgModel).outcome,'accepted');
   const otherSource=owner.getSnapshot(), steps=c.undoStack;
   action(); assert.match(c.errorMessage,/current SVG source/);
   c.assignSelectedLabelToEdge(edge('d',2)); assert.match(c.errorMessage,/current source edge/);

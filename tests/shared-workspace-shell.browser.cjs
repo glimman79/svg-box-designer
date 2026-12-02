@@ -113,7 +113,7 @@ const output = process.env.WORKSPACE_BROWSER_OUTPUT;
     await overlay.getByRole('button', { name: 'Accept default thickness', exact: true }).click();
     await overlay.getByRole('button', { name: 'Apply', exact: true }).click();
     await overlay.getByRole('button', { name: 'OK', exact: true }).click();
-    assert.equal(await page.getByRole('complementary', { name: 'Construction history' }).getByRole('button', { name: 'Panel Manager, opens Panel Manager panel', exact: true }).count(), 1);
+    assert.equal(await page.getByRole('complementary', { name: 'Construction history' }).getByRole('button', { name: 'Panel Manager (Sketch 2)', exact: true }).count(), 1);
     await page.getByLabel('Tool sidebar').getByRole('button', { name: 'TB', exact: true }).click();
     const edgeClient = await page.locator('.edge-hitbox').first().evaluate(e => {
       const p = new DOMPoint((+e.getAttribute('x1') + +e.getAttribute('x2')) / 2, (+e.getAttribute('y1') + +e.getAttribute('y2')) / 2).matrixTransform(e.getScreenCTM());
@@ -128,7 +128,7 @@ const output = process.env.WORKSPACE_BROWSER_OUTPUT;
     assert.equal(await undo().isEnabled(), true); await undo().click(); await redo().click();
     for (const name of ['TB', 'W', 'S', 'MFG']) { await page.getByLabel('Tool sidebar').getByRole('button', { name, exact: true }).click(); assert.equal(await overlay.isVisible(), true); }
     await page.getByLabel('Canvas zoom controls', { exact: true }).getByRole('button', { name: 'Fit', exact: true }).click();
-    await page.getByRole('complementary', { name: 'Construction history' }).getByRole('button', { name: 'Panel Manager, opens Panel Manager panel', exact: true }).click();
+    await page.getByRole('complementary', { name: 'Construction history' }).getByRole('button', { name: 'Panel Manager (Sketch 2)', exact: true }).click();
     await drawing(); await reopen(); assert.deepEqual(await snapshot(), geometry); await finishSketch(); await box();
     assert.equal(await overlay.getByRole('heading', { name: 'Panel Manager', exact: true }).isVisible(), true);
     const historyCount = await page.getByRole('complementary', { name: 'Construction history' }).getByRole('button').count();

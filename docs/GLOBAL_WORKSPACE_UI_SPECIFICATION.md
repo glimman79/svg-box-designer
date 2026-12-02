@@ -46,9 +46,13 @@ Drawing and BOX show one horizontally scrollable row in global creation order. I
 
 **Group ownership and presentation accepted in #659.** In BOX, hovering a TB/W/S History operation transiently shows its A/B annotations and attributable contributions, including on an inactive source. Hover leaves the current draft, navigation and history tape intact. Leaving the entry restores the open draft's presentation. Clicking opens the operation and its source under the existing navigation policy. Shared parameters are editable, and Delete targets the selected History operation after confirmation. [Group ownership](BOX_CONSTRUCTION_TRANSACTIONS.md#construction-group-ownership)
 
-**Whole-Sketch hover pending user browser acceptance.** Hovering a Sketch entry highlights only that operation's visible geometry in either workspace, including the Sketch being edited in Drawing and approved, unapproved and working sources in BOX. Drawing keeps its edit and navigation guards. Sketch hover temporarily replaces any BOX construction-group presentation. Pointer exit restores ordinary styling or the current draft or selection. In BOX Select, canvas hover can identify the working Sketch. Authoring edge and profile targets retain priority.
+**Whole-Sketch hover accepted in #660.** All four user browser checks passed on 2026-12-01 at `365ab7f1b5ae33a62fb590b3bf7165a86e7b0690`. [PR #660](https://github.com/glimman79/svg-box-designer/pull/660)
+
+ Hovering a Sketch entry highlights only that operation's visible geometry in either workspace, including the Sketch being edited in Drawing and approved, unapproved and working sources in BOX. Drawing keeps its edit and navigation guards. Sketch hover temporarily replaces any BOX construction-group presentation. Pointer exit restores ordinary styling, the current draft or the current selection. In BOX Select, canvas hover can identify the working Sketch. Authoring edge and profile targets retain priority.
 
 The first visible BOX content can initialize the camera once. A user camera action on the empty canvas also settles initialization. Thereafter only wheel zoom, the zoom buttons, pan and explicit Fit change the BOX viewBox. Opening an inspector, assigning edges, applying geometry and traversing Undo/Redo preserve the view.
+
+**Implemented and automatically tested, pending user browser acceptance.** BOX wheel and button zoom-out cap the view at 8000 mm wide and 6000 mm high while preserving its aspect ratio. The cursor or viewport center anchors zoom. Fit remains available for layouts larger than those bounds. Annotation scale and camera limits are independent.
 
 ## Current Sketch controls (Stage C.2 PR 3)
 
@@ -206,10 +210,7 @@ the whole workspace. The November 20 decision supersedes the earlier edit-only r
 
 Group Import, Open, Save, Export, Clear and relevant project-wide commands consistently
 in the top bar, separate from module tools. Preserve the approved Open control's
-**Open Project / Import SVG** distinction. Currently SVG import targets BOX regardless
-of the active module. The planned BOX import creates an editable Drawing Sketch.
-Native Open restores the complete editable project with a fresh empty Undo tape.
-The Import-button and menu arrangement remains open. [Planned import requirements](MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#planned-unified-svg-to-sketch-import)
+**Open Project / Import SVG** distinction. Import is available in BOX and adds an editable Drawing Sketch without opening its editor. The derived source becomes current and the closed-panel import summary offers Panel Manager review. One global Undo step includes the Sketch, selection and History entry. Native Open is planned to restore the complete editable project with a fresh empty Undo tape. [Import contract](MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
 
 Save preserves editable state, operations and relationships once native persistence
 exists; Export produces output and respects active/explicit scope and manufacturing

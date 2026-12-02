@@ -76,11 +76,12 @@ const svg = content => ({name:'same.svg',mimeType:'image/svg+xml',buffer:Buffer.
     await page.getByRole('button',{name:'Undo (Ctrl+Z)',exact:true}).click();
     // Opening the modal must not commit an underlying onBlur numeric draft.
     await page.locator('#manufacturing-kerf').fill('0.77');
-    const box = await boxSnapshot();
+    const box = await boxSnapshot(), drawingBeforeRetry = await drawingSnapshot();
+    assert.equal(drawingBeforeRetry.length,drawing.length+8);
     const targets = [];
     for (const locator of [nav('2D Drawing'),page.getByRole('button',{name:'Clear',exact:true}),
       page.getByRole('button',{name:'Undo (Ctrl+Z)',exact:true}),page.getByRole('button',{name:'Redo (Ctrl+Y)',exact:true}),
-      page.getByRole('button',{name:'Panel Manager, opens Panel Manager panel',exact:true}),
+      page.getByRole('button',{name:'Panel Manager (Sketch 2)',exact:true}),
       tool('TB'),tool('W'),tool('S'),page.locator('#manufacturing-kerf'),input().locator('..')]) {
       const bounds = await locator.boundingBox(); if(bounds) targets.push({x:bounds.x+bounds.width/2,y:bounds.y+bounds.height/2});
     }
@@ -106,11 +107,11 @@ const svg = content => ({name:'same.svg',mimeType:'image/svg+xml',buffer:Buffer.
     assert.equal(await page.evaluate(() => window.svgReadCount),1);assert.equal(fileChoosers,0);
     assert.equal(await page.locator('nav button[aria-pressed="true"]').textContent(),'Box / Construction');
     assert.equal(await page.locator('#clear-dialog-title').count(),0);
-    assert.deepEqual(await boxSnapshot(),box);assert.deepEqual(await drawingSnapshot(),drawing);
+    assert.deepEqual(await boxSnapshot(),box);assert.deepEqual(await drawingSnapshot(),drawingBeforeRetry);
     if(process.env.IMPORT_LOCK_SCREENSHOT) await page.screenshot({path:process.env.IMPORT_LOCK_SCREENSHOT});
     await settle('Simulated file read failure');
     assert.match(await page.locator('.notice:not(.inline-notice)').innerText(),/Simulated file read failure/);
-    assert.deepEqual(await boxSnapshot(),box);assert.deepEqual(await drawingSnapshot(),drawing);
+    assert.deepEqual(await boxSnapshot(),box);assert.deepEqual(await drawingSnapshot(),drawingBeforeRetry);
     assert.equal(await input().inputValue(),'');
     assert.equal(await page.evaluate(() => document.querySelector('main').contains(document.activeElement)),true,'native modal restores focus');
     console.log('PASS pending import: native modal, whole-app inert, same-event guard, pointer/navigation/Clear/PM/TB/W/S/MFG/history/shortcuts/focus/repeat-import block; read failure preserves project/history and unlocks');
@@ -118,16 +119,18 @@ const svg = content => ({name:'same.svg',mimeType:'image/svg+xml',buffer:Buffer.
     // The exact same file name/content can be chosen immediately after rejection.
     await input().setInputFiles(retryFile);
     await page.getByRole('dialog',{name:'Panel Manager',exact:true}).waitFor();await waitUnlocked();
-    assert.equal(await input().inputValue(),'');assert.deepEqual(await drawingSnapshot(),drawing);
+    assert.equal(await input().inputValue(),'');
+    assert.equal(await drawingSnapshot().then(lines=>lines.length),drawingBeforeRetry.length+8);
+    const acceptedDrawing=await drawingSnapshot();
     assert.match(await page.getByRole('dialog',{name:'Panel Manager',exact:true}).innerText(),/Panel count: 2/);
     assert.equal(await page.getByRole('button',{name:'Undo (Ctrl+Z)',exact:true}).isEnabled(),true);
     await page.getByRole('dialog',{name:'Panel Manager',exact:true}).getByRole('button',{name:'OK',exact:true}).click();
     await nav('2D Drawing').click();
-    await page.keyboard.press('Control+z');assert.deepEqual(await drawingSnapshot(),drawing);
+    await page.keyboard.press('Control+z');assert.deepEqual(await drawingSnapshot(),acceptedDrawing);
     assert.equal(await page.locator('nav button[aria-pressed="true"]').textContent(),'Box / Construction');
     await page.keyboard.press('Control+z'); // Undo import after reversing navigation.
-    assert.ok(await tool('TB').isEnabled());
-    await page.keyboard.press('Control+y');assert.deepEqual(await drawingSnapshot(),drawing);
+    assert.ok(await tool('TB').isEnabled());assert.deepEqual(await drawingSnapshot(),drawingBeforeRetry);
+    await page.keyboard.press('Control+y');assert.deepEqual(await drawingSnapshot(),acceptedDrawing);
     await page.keyboard.press('Control+y');
     assert.equal(await nav('2D Drawing').getAttribute('aria-pressed'),'true');
     await nav('Box / Construction').click();

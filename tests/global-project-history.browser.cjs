@@ -10,11 +10,11 @@ const assert = require('node:assert/strict');
     page.setDefaultTimeout(8000);
     const errors = [];
     page.on('pageerror',error=>errors.push(error.message));
-    const monitored = {svgUtils:['parseSvgDocument'], tbGeometry:['buildGeneratedTBGeometryItems'],
+    const monitored = {svgSketchGeometry:['parseSvgSketchGeometry'], tbGeometry:['buildGeneratedTBGeometryItems'],
       wallGeometry:['buildGeneratedWGeometryItems'], sGeometry:['buildGeneratedSGeometryItems'],
       drawingConstraintSolver:['solveDrawingDimensionEdit'], generatedGeometryAuthority:['selectGeneratedGeometryAuthority'],
       generatedGeometrySnapshot:['createGeneratedGeometrySnapshot']};
-    await page.route(/\/src\/(?:app\/)?(?:svgUtils|tbGeometry|wallGeometry|sGeometry|drawingConstraintSolver|generatedGeometryAuthority|generatedGeometrySnapshot)\.ts(?:\?.*)?$/, async route => {
+    await page.route(/\/src\/(?:app\/)?(?:svgSketchGeometry|tbGeometry|wallGeometry|sGeometry|drawingConstraintSolver|generatedGeometryAuthority|generatedGeometrySnapshot)\.ts(?:\?.*)?$/, async route => {
       const url=new URL(route.request().url());
       if (url.searchParams.has('original')) return route.continue();
       url.searchParams.set('original','1');
@@ -51,8 +51,10 @@ const assert = require('node:assert/strict');
               boundSketches.set(op, sketch);
             }
             const {session,revision,epoch,history,activeWorkspace} = service.getPublication();
-            return { activeWorkspace, session:id(session), revision, epoch, history:id(history), frame:id(current), root:id(root), output:id(root.box.generatedGeometrySnapshot),
-              operations:id(ops), operationId:ops[0]?.id, definition:ops[0]?.definitionRevision,
+            const scope = root.boxSources?.sketches[root.boxSources?.selection?.id] ?? root.box;
+            const authoredSketch = ops.find(op => !Object.keys(root.drawingDocument.sketches[op.sketchId].entities).some(id => id.startsWith('line-import-')));
+            return { activeWorkspace, session:id(session), revision, epoch, history:id(history), frame:id(current), root:id(root), output:id(scope.generatedGeometrySnapshot),
+              operations:id(ops), operationId:authoredSketch?.id, definition:authoredSketch?.definitionRevision,
               drawing:id(root.drawingDocument), undo:undo.length, redo:redo.length,
               action:undo.at(-1)?.transaction, label:undo.at(-1)?.transaction.label };
           };
@@ -71,7 +73,8 @@ const assert = require('node:assert/strict');
       if (name === box && await button('Finish Sketch').isVisible()) await button('Finish Sketch').click();
       await button(name).click();
     };
-    const reopen = () => page.getByLabel('Reopen Sketch').selectOption({label:'Sketch 1'});
+    let workSketch = 'Sketch 2';
+    const reopen = () => page.getByLabel('Reopen Sketch').selectOption({label:workSketch});
     const drawing = '2D Drawing', box = 'Box / Construction';
     const undo = button('Undo (Ctrl+Z)'), redo = button('Redo (Ctrl+Y)');
     const overlay = page.getByLabel('Active Tool overlay',{exact:true});
@@ -134,7 +137,7 @@ const assert = require('node:assert/strict');
     await navigate(drawing); await button('New Sketch').click(); const created = await state();
     await button('Circle').click(); await click(60,30); await click(85,30);
     const circle = await state(); assert.equal(circle.label,'Create Circle');
-    await navigate(box); await page.locator('#pm-panel-thickness-panel-1').fill('4');
+    await navigate(box); await page.locator('input[id^=pm-panel-thickness-]').first().fill('4');
     const thickness = await state(); assert.equal(thickness.label,'Edit panel thickness');
     await navigate(drawing); await undo.click(); await expectFrame(thickness,box);
     await undo.click(); await expectFrame(circle,box);
@@ -201,25 +204,26 @@ const assert = require('node:assert/strict');
     await undo.click(); await expectFrame(dimension,drawing); await undo.click(); await expectFrame(applied,drawing);
     await undo.click(); await expectFrame(applied,box);
     await undo.click(); await expectFrame(authored,box);
-    await history.getByRole('button',{name:/^TB Group 1$/}).click();
-    await history.getByRole('button',{name:/^W Group 1$/}).click();
+    await history.getByRole('button',{name:/^TB Group 1 \(Sketch 1\)$/}).click();
+    await history.getByRole('button',{name:/^W Group 1 \(Sketch 1\)$/}).click();
     await redo.click(); await expectFrame(applied,box);
     await redo.click(); await expectFrame(applied,drawing);
     await redo.click(); await expectFrame(dimension,drawing); await redo.click(); await expectFrame(solved,drawing);
     assert.equal((await state()).output,applied.output);
     assert.deepEqual(await calls(),appliedCalls,'traversal and navigation call no solver, parser, generator or authority selector');
     await navigate(box);
+    const beforeAdditionalImport = await state();
     await page.getByLabel('Import SVG into BOX / Construction',{exact:true}).setInputFiles({
-      name:'replacement.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="70" height="50"/></svg>')});
+      name:'additional.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><rect width="70" height="50"/></svg>')});
     await page.getByRole('dialog',{name:'Panel Manager'}).getByRole('button',{name:'OK'}).click();
-    const replacement=await state(), replacedCalls=await calls();
-    assert.equal(replacement.label,'Import SVG source'); assert.notEqual(replacement.output,applied.output);
-    await undo.click(); await expectFrame(solved,box); await redo.click(); await expectFrame(replacement,box);
-    await undo.click(); await expectFrame(solved,box);
-    assert.deepEqual(await calls(),replacedCalls,'source replacement traverses exact stored records');
+    const additional=await state(), importCalls=await calls();
+    assert.equal(additional.label,'Import SVG Sketch'); assert.notEqual(additional.output,applied.output);
+    await undo.click(); await expectFrame(beforeAdditionalImport,box); await redo.click(); await expectFrame(additional,box);
+    await undo.click(); await expectFrame(beforeAdditionalImport,box);
+    assert.deepEqual(await calls(),importCalls,'additive import traverses exact stored records');
 
     // Alternate real edits past capacity, recording identity without retaining frames.
-    await navigate(box); await history.getByRole('button',{name:/^Panel Manager,/}).click();
+    await navigate(box); await history.getByRole('button',{name:/^Panel Manager /}).click();
     const tape = [await state()];
     for (let i=0;i<17;i++) {
       await navigate(drawing); tape.push(await state());
@@ -227,7 +231,7 @@ const assert = require('node:assert/strict');
       const placed=await state(); assert.equal(placed.label,'Create Line','placement '+i); assert.notEqual(placed.frame,tape.at(-1).frame);
       tape.push(placed);
       await navigate(box); tape.push(await state());
-      await page.locator('#pm-panel-thickness-panel-1').fill(String(5+i));
+      await page.locator('input[id^=pm-panel-thickness-]').first().fill(String(5+i));
       const changed=await state(); assert.equal(changed.label,'Edit panel thickness','thickness '+i); tape.push(changed);
     }
     assert.equal(tape.at(-1).undo,30); assert.equal(tape.at(-1).redo,0);
@@ -286,9 +290,10 @@ const assert = require('node:assert/strict');
 
     // Keep the full mixed manufacturing project, including both kinds of Drawing geometry.
     const populated = await page.evaluate(() => window.readProject());
-    assert.ok(populated.box.panelManager.isDirty, 'pending PM settings coexist with previously applied output');
-    assert.ok(populated.box.generatedGeometrySnapshot.generatedGeometry.length > 0);
-    for (const prefix of ['TB','W','S']) assert.ok(Object.keys(populated.box.connections).some(id => id.startsWith(prefix)));
+    const populatedSource = populated.boxSources.sketches[populated.boxSources.selection.id];
+    assert.ok(populatedSource.panelManager.isDirty, 'pending PM settings coexist with previously applied output');
+    assert.ok(populatedSource.generatedGeometrySnapshot.generatedGeometry.length > 0);
+    for (const prefix of ['TB','W','S']) assert.ok(Object.keys(populatedSource.connections).some(id => id.startsWith(prefix)));
     const entities = Object.values(populated.drawingDocument.sketches).flatMap(sketch => Object.values(sketch.entities));
     for (const type of ['line','circle']) assert.ok(entities.some(entity => entity.type === type));
 
@@ -342,7 +347,8 @@ const assert = require('node:assert/strict');
     assert.equal(await page.locator('[data-sketch-line-id], [data-sketch-circle-id]').count(), 0);
     assert.equal(await page.locator('.edge-hitbox').count(), 0);
 
-    // A genuinely new mixed timeline reaches the new baseline, including across SVG replacement.
+    // A genuinely new mixed timeline reaches the new baseline, including across additive SVG import.
+    workSketch = 'Sketch 1';
     await button('New Sketch').click(); const freshSketch = await state();
     await line(); const freshLine = await state();
     await undo.click(); await expectFrame(freshSketch,drawing);
@@ -484,7 +490,7 @@ const assert = require('node:assert/strict');
     await page.evaluate(() => window.reads[1]());
     await page.getByRole('dialog', {name:'Panel Manager'}).waitFor();
     assert.equal((await state()).undo, afterImportReset.undo + 1);
-    assert.equal((await state()).label, 'Import SVG source');
+    assert.equal((await state()).label, 'Import SVG Sketch');
     assert.deepEqual(errors,[]);
     console.log('PASS mounted global history A–I: Line/navigation/SVG/TB round trip, same-task commands, mixed retention, Apply, Dimension, Profile, Clear and stale input');
   } finally { await browser.close(); }
