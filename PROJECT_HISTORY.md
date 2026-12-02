@@ -12,7 +12,9 @@
 
 - **December 1, merged #660.** Whole-Sketch History hover works in Drawing and BOX. BOX Select also highlights the working Sketch on the canvas. All four user browser checks passed on 2026-12-01 at `365ab7f1b5ae33a62fb590b3bf7165a86e7b0690`. [PR #660](https://github.com/glimman79/svg-box-designer/pull/660)
 
-**Implemented and automatically tested, pending user browser acceptance.** BOX import adds one finished Drawing Sketch and one permanent History entry. The accepted frame includes the selected derived BOX source and preserves earlier Sketch and legacy SVG sources. BOX wheel and button zoom-out use Drawing’s model-space caps. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
+- **December 2, merged #661 at `5be1ec58ab19551558be69cb4a08f578cafa0a40`.** Each straight SVG import adds one finished Sketch, its derived BOX source and one History entry. BOX wheel and button zoom-out use Drawing’s model-space caps. User acceptance is outstanding. The user reported a seven-rectangle file rejected by the header restriction, and zoom-out acceptance has yet to be reported. [PR #661](https://github.com/glimman79/svg-box-designer/pull/661)
+
+- **SVG compatibility and repair follow-up, pending user browser acceptance.** The user approved automatic joins for safe endpoint gaps up to 0.1 mm, changing the earlier decision to leave them open. Ordinary headers import with detached parsing. Remaining incomplete straight contours stay in the Sketch and receive a temporary canvas warning. Valid panels continue through the existing BOX projection and review. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
 
 ## Historical user acceptance findings after merged PR #649 (2026-11-25)
 

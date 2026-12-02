@@ -2,7 +2,7 @@
 
 ## Current checkpoint — accepted through #660
 
-GitHub `main` at `365ab7f1b5ae33a62fb590b3bf7165a86e7b0690` is the accepted baseline for unified SVG import and BOX zoom. Supported Drawing coordinate changes preserve closed Line panel and edge identities and can regenerate compatible applied BOX operations. Failed operations retain definitions and diagnostics, and invalid output is blocked from export. Mixed TB/W/S composition supports compatible contributions on the same panel. Each working source owns its construction and manufacturing output.
+GitHub `main` at `365ab7f1b5ae33a62fb590b3bf7165a86e7b0690` is the last user-accepted checkpoint before unified SVG import and BOX zoom. Supported Drawing coordinate changes preserve closed Line panel and edge identities and can regenerate compatible applied BOX operations. Failed operations retain definitions and diagnostics, and invalid output is blocked from export. Mixed TB/W/S composition supports compatible contributions on the same panel. Each working source owns its construction and manufacturing output.
 
 TB, W and S use a shared source-bound draft. Apply previews. OK evaluates and accepts the latest definitions and matching output. Cancel and Escape preserve accepted output and both stacks. The user accepted #658 after all six browser checks passed on 2026-12-01. [PR #658](https://github.com/glimman79/svg-box-designer/pull/658)
 
@@ -10,7 +10,9 @@ The user accepted merged #659 after all six browser checks passed on 2026-12-01.
 
 Whole-Sketch History hover and working-source canvas hover in BOX Select merged in #660. All four user browser checks passed on 2026-12-01 at `365ab7f1b5ae33a62fb590b3bf7165a86e7b0690`. [PR #660](https://github.com/glimman79/svg-box-designer/pull/660)
 
-**Implemented and automatically tested, pending user browser acceptance.** Each supported straight SVG import appends a finished Sketch and selects its derived BOX source. A single global Undo/Redo step carries the native definition, source selection and chronology. Independent legacy SVG and accepted Sketch sources retain their BOX data. BOX zoom-out uses Drawing’s model-space bounds. Automatic diagnostics after Finish Sketch, incomplete-contour PM warnings, native Save/Open, native Circle/Arc import, curved manufacturing transfer and broader Stage E remain future work. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import) · [Roadmap](ROADMAP.md#current-box-and-drawing-work)
+Merged #661 at `5be1ec58ab19551558be69cb4a08f578cafa0a40` introduced one editable Sketch and one global Undo step per SVG import, plus Drawing’s model-space zoom-out bounds in BOX. User acceptance is outstanding after the reported seven-rectangle header regression. BOX zoom-out acceptance has yet to be reported. [PR #661](https://github.com/glimman79/svg-box-designer/pull/661)
+
+**SVG compatibility and repair, pending user browser acceptance.** The follow-up accepts standard headers and joins safe, unambiguous gaps up to 0.1 mm in the Sketch. Its derived BOX source offers valid panels for ordinary review and construction. Incomplete straight figures remain editable. The import summary reports repairs and highlights unresolved members until acknowledged. Automatic diagnostics after Finish Sketch, incomplete-contour PM warnings, native Save/Open, native Circle/Arc import, curved manufacturing transfer and broader Stage E remain future work. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import) · [Roadmap](ROADMAP.md#current-box-and-drawing-work)
 
 ## Stage C.2 PR 5 — BOX source selection and operation history
 

@@ -4,8 +4,9 @@ import { BoxSketchLayer, previewContours, sourceHits } from './app/BoxSketchLaye
 import { getBoxScope, appliedGeometryInputs, currentBoxGeometrySnapshot, hasImportedSource, IMPORTED_SOURCE, isSourceApproved,
   needsBoxGeometryApply, sourceStatus, validateDrawingApproval } from './app/boxSources';
 import { flushSync } from 'react-dom';
-import { exportLabeledSvg, formatImportDiagnosticMessage, getEdgeAssignmentDisplayLabels } from './svgUtils';
+import { exportLabeledSvg, getEdgeAssignmentDisplayLabels } from './svgUtils';
 import { parseSvgSketchGeometry } from './svgSketchGeometry';
+import type { SvgSketchImportSummary } from './app/svgSketchImport';
 import { zoomViewBoxAtPointPreservingAspect } from './app/drawingGrid';
 import { layoutPanelLabels } from './app/labelLayout';
 import { formatFixedNumericValue, parseCompleteNumericDraft } from './app/numericDraft';
@@ -459,7 +460,14 @@ function ProjectWorkspace({ projectOwner, position }: {
   const draft = position.constructionDraft;
   const activeTool = requestedTool === 'TB' || requestedTool === 'W' || requestedTool === 'S'
     ? draft?.tool ?? 'select' : working || requestedTool === 'PM' ? requestedTool : 'select';
-  const [importSummary, setImportSummary] = useState<string | null>(null);
+  const [pendingImportSummary, setImportSummary] = useState<(SvgSketchImportSummary & { epoch: number }) | null>(null);
+  const importSummary = activeWorkspace === 'construction' && pendingImportSummary?.epoch === renderEpoch
+    && pendingImportSummary.sourceId === sourceId ? pendingImportSummary : null;
+  const importWarningMembers = useMemo(() => importSummary?.issues.length
+    ? new Set(importSummary.issues.flatMap(issue => issue.memberIds)) : undefined, [importSummary]);
+  useLayoutEffect(() => {
+    if (!importSummary && pendingImportSummary) setImportSummary(null);
+  }, [importSummary, pendingImportSummary]);
   const [activePanelId, setActivePanelId] = useState<string | null>(null);
   const [activeHoleId, setActiveHoleId] = useState<string | null>(null);
   const [isClearDialogOpen, setIsClearDialogOpen] = useState(false);
@@ -650,7 +658,6 @@ function ProjectWorkspace({ projectOwner, position }: {
       const text = await file.text();
       if (!importLock.isCurrent(token)) return;
       const geometry = parseSvgSketchGeometry(text);
-      const diagnosticMessage = formatImportDiagnosticMessage(geometry);
       const result = projectOwner.importSvgSketch(token, geometry);
       if (result.outcome !== 'accepted') {
         if (importLock.isCurrent(token)) setErrorMessage(result.error instanceof Error ? result.error.message : 'Unable to import SVG.');
@@ -659,11 +666,11 @@ function ProjectWorkspace({ projectOwner, position }: {
       geometryRuntimeDebugCaptureRef.current = null;
       setActivePanelId(null);
       setActiveHoleId(null);
-      setImportSummary(geometry.panels.length ? diagnosticMessage : null);
+      setImportSummary({ ...result.summary, epoch: projectOwner.getEpoch() });
       setActiveTool('select');
       setExpandedTBGroups({});
       setExpandedSGroups({});
-      setErrorMessage(diagnosticMessage);
+      setErrorMessage('');
     } catch (error) {
       if (importLock.isCurrent(token)) setErrorMessage(error instanceof Error ? error.message : 'Unable to import SVG.');
     } finally {
@@ -789,8 +796,13 @@ function ProjectWorkspace({ projectOwner, position }: {
     setErrorMessage('');
   };
 
+  const acknowledgeImport = () => {
+    setImportSummary(null);
+    if (importSummary?.panelCount) setActiveTool('PM');
+  };
+
   useCadEscapeToolExit(activeWorkspace === 'construction' && !importLock.isImporting && !isClearDialogOpen, () => {
-    if (importSummary) { setImportSummary(null); setActiveTool('PM'); return; }
+    if (importSummary) { acknowledgeImport(); return; }
     if (sourceChoices.length) { setSourceChoices([]); setHoverSources([]); return; }
     const editor = document.activeElement;
     if (draft && editor instanceof HTMLInputElement && editor.type === 'number') {
@@ -1683,24 +1695,6 @@ function ProjectWorkspace({ projectOwner, position }: {
       />
       <a ref={downloadRef} className="visually-hidden" aria-hidden="true">download</a>
 
-      {importSummary && (
-        <div className="clear-dialog-backdrop" role="presentation">
-          <div className="clear-dialog panel-manager-modal" role="dialog" aria-modal="true" aria-labelledby="panel-manager-title">
-            <h2 id="panel-manager-title">Panel Manager</h2>
-            <div className="panel-manager-modal-content">
-              <h3>Import summary</h3>
-              <p>Panel count: {svgModel.panels.length}</p>
-              <p>Hole count: {svgModel.panels.reduce((total, panel) => total + panel.innerContours.length, 0)}</p>
-              {importSummary.split('\n').map((line) => <p key={line}>{line}</p>)}
-              <p>Please assign panel thickness in Panel Manager before continuing, or accept the project default thickness.</p>
-            </div>
-            <div className="clear-dialog-actions">
-              <button className="toolbar-button primary" type="button" onClick={() => { setImportSummary(null); setActiveTool('PM'); }}>OK</button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {errorMessage && <div className="notice">{errorMessage}</div>}
 
       <DrawingWorkspace editingSketchId={editingSketchId}
@@ -2017,6 +2011,22 @@ function ProjectWorkspace({ projectOwner, position }: {
             {sourceChoices.length > 1 && <div className="sketch-overlap-choices panel" role="group" aria-label="Choose a BOX source">
               {sourceChoices.map(id => <button key={id} type="button" onClick={() => inspectSource(id)}>{sourceLabel(id)}</button>)}
             </div>}
+            {importSummary && (
+              <div className="clear-dialog svg-import-summary" role="dialog" aria-labelledby="panel-manager-title">
+                <h2 id="panel-manager-title" className="visually-hidden">Panel Manager</h2>
+                <h3>Import summary</h3>
+                <div className="svg-import-summary-content" role="status">
+                  <p>Panel count: {importSummary.panelCount}</p>
+                  <p>Hole count: {importSummary.holeCount}</p>
+                  {importSummary.message.split('\n').map((line, index) => <p key={index}>{line}</p>)}
+                  {importSummary.issues.length > 0 && <p>Highlighted geometry stays editable in Drawing.</p>}
+                  {importSummary.panelCount > 0 && <p>Review and apply panel thickness in Panel Manager.</p>}
+                </div>
+                <div className="clear-dialog-actions">
+                  <button className="toolbar-button primary" type="button" onClick={acknowledgeImport}>OK</button>
+                </div>
+              </div>
+            )}
             <svg
               ref={svgRef}
               className={`design-svg cad-viewport-interaction${isCanvasPanning ? ' is-panning' : ''}`}
@@ -2062,6 +2072,7 @@ function ProjectWorkspace({ projectOwner, position }: {
                 </g>}
                 {sketchDefinitions.map(definition => <BoxSketchLayer key={definition.operation.id}
                   definition={definition} box={boxSources.sketches[definition.operation.id]}
+                  importWarningMembers={definition.operation.id === importSummary?.sourceId ? importWarningMembers : undefined}
                   working={working && sourceId === definition.operation.id}
                   preview={working && sourceId === definition.operation.id ? kerfCompensatedAppliedPreview
                     : referenceGeometry.get(definition.operation.id)?.preview}

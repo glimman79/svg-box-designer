@@ -1,6 +1,12 @@
 # Unreleased
 
-## Drawing and BOX — Unified SVG import and zoom-out (pending user acceptance)
+## Drawing and BOX — SVG compatibility and repair (pending user browser acceptance)
+
+- Accept standard SVG headers and paint-only styling. Repair safe endpoint gaps up to 0.1 mm and report the corrections. Keep remaining incomplete straight figures editable and highlight them until the import summary is acknowledged. Curved geometry remains unsupported. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
+
+## Drawing and BOX — Unified SVG import and zoom-out (merged #661, acceptance outstanding)
+
+Merged at `5be1ec58ab19551558be69cb4a08f578cafa0a40`. The user reported an SVG header regression. BOX zoom-out acceptance has yet to be reported. [PR #661](https://github.com/glimman79/svg-box-designer/pull/661)
 
 - Each supported straight SVG adds a finished, editable Sketch, its BOX source and one global Undo step. Legacy BOX SVG and earlier Sketch sources retain their settings and output.
 - BOX wheel and button zoom-out use Drawing’s model-space limits and preserve aspect ratio and anchor. Fit can frame larger layouts. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)

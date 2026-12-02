@@ -17,6 +17,8 @@ class TestElement {
     this.children = [];
   }
   get localName() { return this.tagName; }
+  get nodeType() { return 1; }
+  get childNodes() { return this.children; }
   get namespaceURI() { return this.getAttribute('xmlns'); }
   getAttribute(name) {
     return this.attributes.find((attribute) => attribute.name === name)?.value ?? null;
@@ -52,6 +54,7 @@ class TestElement {
 }
 
 class TestDocument extends TestElement {
+  get nodeType() { return 9; }
   get documentElement() { return this.children[0]; }}
 
 const parseAttributes = (source) => Object.fromEntries(
@@ -97,7 +100,7 @@ const loadSrcModule = (relativePath) => {
   const baseDir = dirname(absolutePath);
   const localRequire = (id) => {
     if (id.startsWith('./') || id.startsWith('../')) {
-      const resolvedPath = resolve(baseDir, id);
+      const resolvedPath = resolve(baseDir, id.replace(/\.js$/, ''));
       if (resolvedPath.startsWith(resolve(root, 'src'))) {
         return loadSrcModule(`${resolvedPath.slice(resolve(root).length + 1)}.ts`);
       }
@@ -116,6 +119,10 @@ const { buildFinalGeometry } = loadSrcModule('src/app/finalGeometry.ts');
 const { buildKerfCompensatedPreviewFromFinalContours } = loadSrcModule('src/app/manufacturingCompensation.ts');
 const { exportFinalGeometrySvg, exportManufacturingGeometrySvg } = loadSrcModule('src/app/exportFinalGeometrySvg.ts');
 const { createPanelManagerStateFromModel, validatePanelManagerState, buildPanelContainmentTree } = loadSrcModule('src/app/panelManagerModel.ts');
+const { parseSvgSketchGeometry } = loadSrcModule('src/svgSketchGeometry.ts');
+const { createEmptySketch } = loadSrcModule('src/app/drawingTypes.ts');
+const { populateSvgSketch, summarizeSvgSketchImport } = loadSrcModule('src/app/svgSketchImport.ts');
+const { drawingPanelModel } = loadSrcModule('src/app/drawingPanelSource.ts');
 const round = (value) => Number(value.toFixed(6));
 const points = (model) => model.edges.map((edge) => [round(edge.start.x), round(edge.start.y), round(edge.end.x), round(edge.end.y)]);
 
@@ -351,3 +358,107 @@ assert.equal(threeDeepClassifications.find((contour) => contour.panelId === 'pan
 const lightburnNested = parseSvgDocument('<svg viewBox="0 0 100 100"><rect x="0" y="0" width="80" height="80"/><rect x="0" y="0" width="10" height="10" transform="matrix(1 0 0 1 20 20)"/></svg>');
 assert.equal(lightburnNested.panels.length, 1, 'LightBurn-style transformed rect inside larger panel creates one real panel');
 assert.equal(lightburnNested.panels[0].innerContours.length, 1, 'LightBurn-style transformed rect becomes one inner contour');
+
+function importSketch(svgText) {
+  const geometry = parseSvgSketchGeometry(svgText);
+  const sketch = populateSvgSketch(createEmptySketch('import', 'Sketch 1'), geometry);
+  const model = drawingPanelModel(sketch, { id: 'import', definitionRevision: 'initial' });
+  const summary = summarizeSvgSketchImport(geometry, model, 'import');
+  return { geometry, sketch, model, summary };
+}
+
+// Compare exact geometric membership instead of depending on either parser's IDs
+// or the start vertex and winding chosen when walking a closed contour.
+function panelSignatures(model) {
+  const edges = new Map(Array.from(model.edges, edge => [edge.id,
+    JSON.stringify([edge.start, edge.end].map(({ x, y }) => [round(x), round(y)]).sort())]));
+  const signature = (ids) => Array.from(ids, id => edges.get(id)).sort().join('|');
+  const byId = new Map(Array.from(model.panels, panel => [panel.id, signature(panel.outerEdgeIds)]));
+  return Array.from(model.panels, panel => JSON.stringify({
+    outer: byId.get(panel.id), holes: Array.from(panel.innerEdgeIds, signature).sort(),
+    parent: byId.get(panel.parentPanelId) ?? null, bounds: panel.bounds,
+  })).sort();
+}
+
+for (const name of [
+  '01_single_panel.svg', '02_panel_one_hole.svg', '03_panel_two_holes.svg', '04_panel_inside_hole.svg',
+  '05_panel_hole_panel_hole_panel.svg', '06_two_independent_panels.svg', '08_multiple_holes.svg',
+  '09_touching_loops.svg', '10_overlapping_loops.svg', '17_many_nested_levels.svg', '18_many_sibling_holes.svg',
+]) {
+  const imported = importSketch(readFileSync(fixturePath(name), 'utf8'));
+  assert.deepEqual(panelSignatures(imported.model), panelSignatures(parseFixture(name)), name);
+  assert.equal(imported.summary.issues.length, 0, name);
+}
+for (const legacy of [looseRectangleEdges, looseSteppedLoop, closedNotch, lightburn, grouped]) {
+  assert.deepEqual(panelSignatures(importSketch(legacy.content).model), panelSignatures(legacy));
+}
+
+const openContour = (gap) => `<path d="M0 0 H10 V10 H0 V${gap}"/>`;
+for (const [gap, expectedRepairs, expectedPanels] of [[0, 0, 1], [.05, 1, 1], [.1, 1, 1], [.100001, 0, 0]]) {
+  const { model, sketch, summary } = importSketch(`<svg>${openContour(gap)}</svg>`);
+  const first = sketch.entities['line-import-1'], last = sketch.entities['line-import-4'];
+  assert.equal(model.panels.length, expectedPanels);
+  assert.equal(summary.repairs.length, expectedRepairs);
+  assert.equal(first.startPointId === last.endPointId, expectedPanels === 1);
+  assert.equal(sketch.points[first.startPointId].y, expectedRepairs ? gap / 2 : 0);
+  assert.equal(sketch.points[last.endPointId].y, expectedRepairs ? gap / 2 : gap);
+  assert.equal(sketch.entityOrder.length, 4, 'repair never adds a Line');
+  if (expectedRepairs) {
+    assert.equal(summary.repairs[0].gapMm, gap);
+    assert.equal(summary.repairs[0].memberIds.length, 4);
+  }
+  if (!expectedPanels) assert.equal(summary.issues[0].gapMm, gap);
+}
+
+const converted = importSketch(`<svg width="2cm" height="2cm" viewBox="0 0 10 10"><g transform="scale(.5)">${openContour(.1)}</g></svg>`);
+assert.equal(converted.model.panels.length, 1);
+assert.equal(round(converted.summary.repairs[0].gapMm), .1, 'repair comparison uses transformed millimetres');
+const convertedAbove = importSketch(`<svg width="2cm" height="2cm" viewBox="0 0 10 10">${openContour(.1)}</svg>`);
+assert.equal(convertedAbove.summary.repairs.length, 0);
+assert.equal(round(convertedAbove.summary.issues[0].gapMm), .2);
+
+const separated = importSketch(`<svg>
+  <line x1=".04" x2="10"/><line x1="10" y1=".04" x2="10" y2="10"/>
+  <line x1="9.96" y1="10" y2="10"/><line y1="9.96" y2=".04"/>
+</svg>`);
+assert.equal(separated.summary.repairs.length, 4, 'unique gaps can close a cycle of separately authored lines');
+assert.equal(separated.model.panels.length, 1);
+assert.equal(Object.keys(separated.sketch.points).length, 4);
+const unrelated = importSketch('<svg><line x2="10"/><line x1="10.05" x2="20"/></svg>');
+assert.equal(unrelated.summary.repairs.length, 0, 'nearby endpoints do not join without a complete contour');
+assert.equal(Object.keys(unrelated.sketch.points).length, 4);
+
+const ambiguousRepair = importSketch(`<svg>${openContour(.05)}<line x1="-.04" y1=".025" x2="-20"/></svg>`);
+assert.equal(ambiguousRepair.model.panels.length, 0);
+assert.equal(ambiguousRepair.summary.repairs.length, 0);
+assert.match(ambiguousRepair.summary.message, /No unambiguous, safe endpoint repair \(0.05 mm gap\)/);
+const crossingRepair = importSketch(`<svg>${openContour(.05)}<line x1="-10" y1=".03" x2="10" y2=".03"/></svg>`);
+assert.equal(crossingRepair.summary.repairs.length, 0, 'repair cannot cross another component');
+const shortEdge = importSketch('<svg><path d="M0 0 H10 V10 H0 V.055 H.01"/></svg>');
+assert.equal(shortEdge.summary.repairs.length, 0, 'repair protects very short terminal edges');
+const exactClosePanels = importSketch('<svg><rect width=".05" height="10"/><rect x=".075" width="10" height="10"/></svg>');
+assert.equal(exactClosePanels.model.panels.length, 2);
+assert.equal(exactClosePanels.summary.repairs.length, 0);
+assert.equal(Object.keys(exactClosePanels.sketch.points).length, 8);
+const touching = importSketch(readFileSync(fixturePath('09_touching_loops.svg'), 'utf8'));
+assert.equal(Object.keys(touching.sketch.points).length, 8, 'touching independent panels keep separate native identities');
+
+const mixedInvalid = importSketch(`<svg><rect x="50" width="20" height="20"/>${openContour(.5)}
+  <path d="M20 0 L40 20 L20 20 L40 0 Z"/><line x1="50" x2="45"/></svg>`);
+assert.equal(mixedInvalid.model.panels.length, 1, 'valid rectangle survives a touching line and invalid contours');
+assert.equal(mixedInvalid.sketch.entityOrder.length, 13);
+assert.deepEqual(Array.from(mixedInvalid.summary.issues, issue => issue.reason).sort(),
+  ['Open contour', 'Open line', 'Self-intersecting contour']);
+assert.equal(mixedInvalid.model.edges.length, 4, 'only valid panel geometry reaches BOX');
+const invalidHoles = importSketch('<svg><rect width="30" height="30"/><rect x="5" y="5" width="10" height="10"/><rect x="10" y="10" width="10" height="10"/><rect x="50" width="10" height="10"/></svg>');
+assert.equal(invalidHoles.model.panels.length, 1, 'a panel with intersecting holes is withheld');
+assert.equal(invalidHoles.model.panels[0].bounds.minX, 50);
+assert.equal(invalidHoles.summary.issues.length, 3);
+const nearHole = importSketch('<svg><rect width="30" height="30"/><rect x=".05" y=".05" width="10" height="10"/></svg>');
+assert.equal(nearHole.model.panels.length, 1);
+assert.equal(nearHole.model.panels[0].innerContours.length, 1, 'a near but distinct hole keeps nesting');
+const touchingHole = importSketch('<svg><rect width="30" height="30"/><rect y="5" width="10" height="10"/><rect x="40" width="10" height="10"/></svg>');
+assert.equal(touchingHole.model.panels.length, 1, 'a touching hole cannot become an independent panel');
+assert.equal(touchingHole.model.panels[0].bounds.minX, 40);
+
+console.log('Native SVG import compatibility, topology, repairs and panel safety passed.');

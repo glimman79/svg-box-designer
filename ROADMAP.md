@@ -8,15 +8,16 @@
 
 **Accepted in merged #660.** Sketch History hover highlights the whole Sketch in Drawing and BOX. BOX Select also highlights the working source on the canvas. All four user browser checks passed on 2026-12-01 at `365ab7f1b5ae33a62fb590b3bf7165a86e7b0690`. [PR #660](https://github.com/glimman79/svg-box-designer/pull/660)
 
-**Implemented and automatically tested, pending user browser acceptance.** The approved straight-geometry slice of unified SVG import appends one editable Sketch per import and uses the existing BOX review and dependency pipeline. It includes atomic global history and BOX/Drawing zoom-out parity. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
+**Merged #661, user acceptance outstanding.** GitHub `main` was verified at `5be1ec58ab19551558be69cb4a08f578cafa0a40` on 2026-12-02. The user reported that a seven-rectangle SVG was rejected at the header. BOX zoom-out acceptance has yet to be reported. [PR #661](https://github.com/glimman79/svg-box-designer/pull/661)
 
 ### Next in order
 
-1. Automatic diagnostic warning presentation after Finish Sketch.
-2. Incomplete-contour Panel Manager warnings.
-3. Documentation synchronization.
-4. Separate focused Markdown audit and shortening.
-5. Stage D native Save/Open.
+1. **SVG import compatibility and repair, pending user browser acceptance.** Accept ordinary SVG headers and close unambiguous endpoint gaps up to 0.1 mm after conversion. Keep incomplete straight figures editable, with a temporary import warning and member highlight. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
+2. Automatic diagnostic warning presentation after Finish Sketch.
+3. Incomplete-contour Panel Manager warnings.
+4. Documentation synchronization.
+5. Separate focused Markdown audit and shortening.
+6. Stage D native Save/Open.
 
 Native Circle/Arc import, curved BOX transfer and the broader architecture stages remain future work.
 

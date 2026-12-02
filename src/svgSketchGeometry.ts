@@ -1,8 +1,13 @@
-import { analyzeStraightSvgContours, applyAffineMatrixToPoint, getPanelFigureBounds, identityMatrix,
-  multiplyAffineMatrices, readSvgDocument, type AffineMatrix, type Point, type RawImportedGeometry,
-  type SvgDocumentModel, type SvgEdge } from './svgUtils';
+import { applyAffineMatrixToPoint, identityMatrix, multiplyAffineMatrices, readSvgDocument,
+  type AffineMatrix, type Point, type SvgEdge } from './svgUtils';
+import { repairEndpointGaps, type SvgEndpointRepair } from './svgSketchRepair';
 
-export type SvgSketchGeometry = Pick<SvgDocumentModel, 'edges' | 'panels' | 'importDiagnostics'>;
+export type SvgSketchGeometry = {
+  edges: SvgEdge[];
+  explicitContours?: string[][];
+  repairs?: SvgEndpointRepair[];
+  ambiguousMembers?: string[];
+};
 
 const numberPattern = String.raw`[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?`;
 const lengthPattern = new RegExp(`^(${numberPattern})([a-zA-Z%]*)$`);
@@ -190,14 +195,96 @@ function readPath(element: Element, context: string): Subpath[] {
 }
 
 const geometryStyles = ['transform-box', 'transform-origin', 'translate', 'rotate', 'scale', 'display', 'visibility',
-  'clip', 'clip-path', 'mask', 'mask-image', 'filter', 'offset-path', 'overflow', 'animation', 'transition', 'zoom'];
-const paintProperty = /^(?:fill(?:-opacity|-rule)?|stroke(?:-[a-z-]+)?|opacity|color|paint-order|vector-effect|shape-rendering|color-interpolation|enable-background|isolation|pointer-events)$/;
+  'clip', 'clip-path', 'mask', 'mask-image', 'filter', 'marker', 'marker-start', 'marker-mid', 'marker-end',
+  'offset-path', 'overflow', 'animation', 'transition', 'zoom'];
+const paintProperty = /^(?:fill(?:-opacity|-rule)?|stroke(?:-[a-z-]+)?|opacity|color|paint-order|vector-effect|(?:shape|text|image|color)-rendering|color-interpolation|clip-rule|stop-(?:color|opacity)|enable-background|isolation|pointer-events)$/i;
+const cssComments = /\/\*[\s\S]*?\*\//g;
+const svgNamespace = 'http://www.w3.org/2000/svg';
+const metadataElements = new Set(['title', 'desc', 'metadata']);
+const isSvg = (element: Element) => !element.namespaceURI || element.namespaceURI === svgNamespace;
+const svgPreamble = /^\uFEFF?(?:\s|<!--[\s\S]*?-->|<\?[\s\S]*?\?>)*/;
+const svgDoctype = /^<!DOCTYPE\s+svg(?:\s+(?:PUBLIC\s+(['"])([^'"]+)\1\s+|SYSTEM\s+)(['"])([^'"]+)\3)?\s*>/;
+const svgPublicId = /^-\/\/W3C\/\/DTD SVG (?:1\.0|1\.1(?: Basic| Tiny)?)\/\/EN$/;
+const svgSystemId = /^https?:\/\/www\.w3\.org\/(?:TR\/(?:2001\/REC-SVG-20010904|2001\/PR-SVG-20010719)\/DTD\/svg10\.dtd|Graphics\/SVG\/1\.1\/DTD\/svg11(?:-basic|-tiny)?\.dtd)$/;
 
-function validatePresentation(element: Element, context: string) {
-  for (const declaration of (element.getAttribute('style') ?? '').split(';')) {
-    if (declaration.trim() && !paintProperty.test(declaration.split(':', 1)[0].trim())) {
+// Strip only a recognized SVG declaration before XML parsing. The parser sees
+// neither an external identifier nor any entity declaration.
+function withoutSvgDoctype(text: string) {
+  const preamble = svgPreamble.exec(text)![0];
+  if (!text.startsWith('<!DOCTYPE', preamble.length)) return text;
+  const declaration = svgDoctype.exec(text.slice(preamble.length));
+  if (!declaration || (declaration[2] && !svgPublicId.test(declaration[2]))
+    || (declaration[4] && !svgSystemId.test(declaration[4]))) {
+    throw new Error('Unsupported SVG DOCTYPE. Only standard SVG declarations without an internal DTD or entity declarations are supported.');
+  }
+  const remainder = text.slice(preamble.length + declaration[0].length);
+  if (remainder.startsWith('<!DOCTYPE', svgPreamble.exec(remainder)![0].length)) {
+    throw new Error('SVG contains more than one DOCTYPE declaration.');
+  }
+  return preamble + remainder;
+}
+
+function validatePaintReference(value: string, context: string) {
+  if (value.includes('\\')) throw new Error(`${context} uses unsupported escaped paint values.`);
+  for (const reference of value.matchAll(/url\(\s*([^)]*?)\s*\)/gi)) {
+    if (!/^(?:#[\w:.-]+|"#[\w:.-]+"|'#[\w:.-]+')$/.test(reference[1])) {
+      throw new Error(`${context} uses an external paint resource. Use inline paint or a local SVG reference.`);
+    }
+  }
+}
+
+function validatePaintDeclarations(style: string, context: string) {
+  for (const declaration of style.replace(cssComments, '').split(';')) {
+    if (!declaration.trim()) continue;
+    const colon = declaration.indexOf(':');
+    const property = declaration.slice(0, colon).trim();
+    const value = declaration.slice(colon + 1).trim();
+    const ordinaryVisibility = /^(?:display\s*:\s*inline|visibility\s*:\s*visible)(?:\s*!important)?$/i.test(declaration.trim());
+    if (colon < 0 || (!ordinaryVisibility && !paintProperty.test(property)) || /[{}]/.test(value)) {
       throw new Error(`${context} uses unsupported CSS. Apply geometry and transforms directly in SVG attributes.`);
     }
+    validatePaintReference(value, context);
+  }
+}
+
+function validatePaintStylesheet(element: Element) {
+  const css = (element.textContent ?? '').replace(cssComments, '');
+  const rules = /[^{}@\\]+\{([^{}]*)\}/gy;
+  let end = 0;
+  for (const rule of css.matchAll(rules)) {
+    validatePaintDeclarations(rule[1], 'SVG stylesheet');
+    end = rule.index + rule[0].length;
+  }
+  if (css.slice(end).trim()) throw new Error('Unsupported SVG stylesheet. Only inline paint rules are supported.');
+}
+
+function validateDocumentFeatures(document: Document) {
+  // The parsed XML stays detached. Walk even inside metadata and definitions
+  // so active constructs or styles cannot be silently stripped.
+  const pending: Node[] = [document];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (node.nodeType === 7 && node.nodeName.toLowerCase() === 'xml-stylesheet') {
+      throw new Error('SVG external stylesheets are unsupported. Inline paint-only styles in the SVG.');
+    }
+    if (node.nodeType === 1) {
+      const element = node as Element;
+      if (['script', 'foreignObject'].includes(element.localName) || (element.localName === 'link' && isSvg(element))) {
+        throw new Error(`<${element.localName}> is unsupported in SVG imports.`);
+      }
+      if (isSvg(element) && Array.from(element.attributes).some(attribute => !attribute.namespaceURI && /^on/i.test(attribute.localName))) {
+        throw new Error(`<${element.localName}> uses an unsupported SVG event handler.`);
+      }
+      if (element.localName === 'style' && isSvg(element)) validatePaintStylesheet(element);
+    }
+    for (const child of node.childNodes ?? []) pending.push(child);
+  }
+}
+
+function validatePresentation(element: Element, context: string) {
+  validatePaintDeclarations(element.getAttribute('style') ?? '', context);
+  for (const attribute of ['fill', 'stroke']) {
+    validatePaintReference(element.getAttribute(attribute) ?? '', context);
   }
   for (const attribute of geometryStyles) {
     const value = element.getAttribute(attribute)?.trim();
@@ -210,29 +297,28 @@ function validatePresentation(element: Element, context: string) {
 }
 
 export function parseSvgSketchGeometry(svgText: string): SvgSketchGeometry {
-  const document = readSvgDocument(svgText);
-  if (document.doctype || Array.from(document.childNodes).some(node => node.nodeType === 7)) {
-    throw new Error('SVG document types and processing instructions are unsupported. Export a standalone SVG with inline geometry.');
-  }
+  const document = readSvgDocument(withoutSvgDoctype(svgText));
+  validateDocumentFeatures(document);
   const root = document.documentElement;
   const { matrix, toUserUnits } = readViewport(root);
   validatePresentation(root, 'SVG root');
   const edges: SvgEdge[] = [];
-  const geometry: RawImportedGeometry = { contours: [], looseEdges: [] };
+  const explicitContours: string[][] = [];
   let index = 0;
   function readElement(element: Element, parent: AffineMatrix) {
     const name = element.localName, context = `<${name}> element ${++index}`;
-    if (element.namespaceURI && element.namespaceURI !== 'http://www.w3.org/2000/svg') {
+    if (name === 'namedview' && element.namespaceURI === 'http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd') return;
+    if (!isSvg(element)) {
       throw new Error(`${context} is outside the SVG namespace.`);
     }
-    if (['title', 'desc', 'metadata'].includes(name) || (name === 'defs' && !element.children.length)) return;
+    if (metadataElements.has(name) || name === 'defs' || name === 'style') return;
     validatePresentation(element, context);
     const transform = checkedTransform(compose(parent, readTransform(element, context)), context);
     if (name === 'g') {
       for (const child of element.children) readElement(child, transform);
       return;
     }
-    if (element.children.length && Array.from(element.children).some(child => !['title', 'desc', 'metadata'].includes(child.localName))) {
+    if (Array.from(element.children).some(child => !isSvg(child) || !metadataElements.has(child.localName))) {
       throw new Error(`${context} contains unsupported child elements. Flatten it to standalone straight geometry.`);
     }
     const coordinate = (attribute: string) => {
@@ -274,10 +360,10 @@ export function parseSvgSketchGeometry(svgText: string): SvgSketchGeometry {
           throw new Error(`${context} has a segment that collapses at the transformed coordinate precision.`);
         }
       }
-      if (closed && vertices.length > 1 && equalPoints(vertices[0], vertices[vertices.length - 1])) vertices.pop();
-      const bounds = closed ? getPanelFigureBounds(vertices) : undefined;
+      const explicit = closed || (vertices.length >= 4 && equalPoints(vertices[0], vertices[vertices.length - 1]));
+      if (explicit && vertices.length > 1 && equalPoints(vertices[0], vertices[vertices.length - 1])) vertices.pop();
       const pathEdges: SvgEdge[] = [];
-      const count = closed && vertices.length > 1 ? vertices.length : vertices.length - 1;
+      const count = explicit && vertices.length > 1 ? vertices.length : vertices.length - 1;
       for (let i = 0; i < count; i++) {
         const edge = { id: `line-import-${edges.length + 1}`, source: context, start: vertices[i], end: vertices[(i + 1) % vertices.length] };
         if (!Number.isFinite(Math.hypot(edge.end.x - edge.start.x, edge.end.y - edge.start.y))) {
@@ -286,14 +372,10 @@ export function parseSvgSketchGeometry(svgText: string): SvgSketchGeometry {
         edges.push(edge);
         pathEdges.push(edge);
       }
-      if (closed && vertices.length >= 3) {
-        geometry.contours.push({ source: context, contour: vertices, bounds, edgeIds: pathEdges.map(edge => edge.id) });
-      } else {
-        geometry.looseEdges.push(...pathEdges);
-      }
+      if (explicit && pathEdges.length) explicitContours.push(pathEdges.map(edge => edge.id));
     }
   }
   for (const element of root.children) readElement(element, matrix);
   if (!edges.length) throw new Error('No straight geometry was found in the SVG. Export at least one nonzero line segment.');
-  return { edges, ...analyzeStraightSvgContours(geometry, edges) };
+  return { explicitContours, ...repairEndpointGaps(edges, explicitContours) };
 }

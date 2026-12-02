@@ -166,6 +166,7 @@ export type DrawingDocumentV1 = {
 };
 
 export type DrawingSketchV2 = Omit<DrawingSketchV1, 'entities'> & {
+  svgImported?: true;
   points: Record<string, DrawingSketchPoint>;
   /** Entity values are a discriminated union; the intersection preserves the
    * historical Line lookup surface for Line-only algorithms during staged

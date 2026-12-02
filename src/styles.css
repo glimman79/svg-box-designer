@@ -1191,22 +1191,26 @@ button:disabled {
 .project-clear-dialog .clear-dialog-actions { flex-wrap: wrap; }
 .project-clear-dialog .destructive { background: #991b1b; color: white; }
 
-.panel-manager-modal {
+.svg-import-summary {
+  position: absolute;
+  inset: .6rem .6rem auto auto;
+  z-index: 3;
   grid-template-rows: auto minmax(0, 1fr) auto;
-  width: min(720px, 100%);
+  gap: .45rem;
+  width: min(320px, calc(100% - 1.2rem));
+  max-height: 34vh;
+  padding: .65rem;
+  font-size: var(--ui-font);
 }
 
-.panel-manager-modal-content {
+.svg-import-summary h3,
+.svg-import-summary-content p {
+  margin: 0 0 .35rem;
+}
+
+.svg-import-summary-content {
   min-height: 0;
   overflow-y: auto;
-}
-
-.panel-manager-modal-content p:first-child {
-  margin-top: 0;
-}
-
-.panel-manager-modal-content p:last-child {
-  margin-bottom: 0;
 }
 
 .clear-dialog h2 {
@@ -2474,6 +2478,11 @@ button:disabled {
 .box-reference :is(.final-slot-path, .final-panel-path) { stroke: currentColor; pointer-events: none; }
 .box-reference[data-highlighted] { color: #124756; }
 .box-reference[data-highlighted] :is(.box-reference-members, .final-slot-path, .final-panel-path) { stroke-width: 3; }
+.box-reference .box-reference-members > [data-import-warning-member] {
+  stroke: #b43c15;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+}
 .box-source-hit .box-reference-members > *, .box-panel-hit {
   fill: none; stroke: transparent; stroke-width: 16; stroke-linecap: round;
   vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer;

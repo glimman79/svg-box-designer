@@ -168,7 +168,6 @@ const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{reso
 const eventFor=promise=>({target:{files:[{text:()=>promise}],value:'chosen.svg'}});
 function importHarness() {
   const h=harness(); h.context.parseSvgSketchGeometry=text=>{if(text==='invalid')throw Error('invalid SVG');return api.makePopulatedProjectState().box.svgModel;};
-  h.context.formatImportDiagnosticMessage=()=>'';
   return h;
 }
 test('actual asynchronous import locks synchronously, rejects a second read and preserves prior source authorities',async()=>{
@@ -214,13 +213,13 @@ for (const failure of ['read rejection','synchronous read','parse','contour vali
     if(failure==='read rejection')event.target.files[0].text=()=>Promise.reject(error);
     if(failure==='synchronous read')event.target.files[0].text=()=>{throw error;};
     if(failure==='parse')c.parseSvgSketchGeometry=()=>{throw error;};
-    if(failure==='contour validation')c.parseSvgSketchGeometry=()=>({...before.box.svgModel,panels:[]});
-    if(failure==='diagnostics')c.formatImportDiagnosticMessage=()=>{throw error;};
+    if(failure==='contour validation')c.parseSvgSketchGeometry=()=>({edges:[]});
+    if(failure==='diagnostics')c.parseSvgSketchGeometry=()=>({...before.box.svgModel, get repairs(){throw error;}});
     if(failure==='publication')owner.importSvgSketch=()=>{throw error;};
     await c.handleImport(event);
     assert.equal(owner.getSnapshot(),before);
     assert.equal(c.undoStack,undo);assert.equal(c.redoStack,redo);
-    if (failure === 'contour validation') assert.match(c.errorMessage,/cannot transfer safely/);
+    if (failure === 'contour validation') assert.match(c.errorMessage,/No straight geometry/);
     else assert.equal(c.errorMessage,error.message);
     assert.equal(event.target.value,'');
     lockHarness.render();assert.equal(lockHarness.lock.isImporting,false);
@@ -275,14 +274,14 @@ test('lock stays active through coherent publication and Panel Manager/history t
   const {projectOwner:owner,context:c}=importHarness();
   const parse = c.parseSvgSketchGeometry;
   c.parseSvgSketchGeometry=text=>{assert.equal(c.importLock.acquire(),null);return parse(text);};
-  c.formatImportDiagnosticMessage=()=> 'Panel diagnostics';
   owner.subscribe(()=>assert.equal(c.importLock.acquire(),null,'publication is locked'));
   for(const name of ['setCanvasViewBox','setActivePanelId','setActiveHoleId','setImportSummary',
     'setActiveTool','setUndoStack','setRedoStack','setExpandedTBGroups','setExpandedSGroups','setErrorMessage']) {
     const setter=c[name];c[name]=value=>{assert.equal(c.importLock.acquire(),null,name);setter(value);};
   }
   await c.handleImport(eventFor(Promise.resolve('panel')));
-  assert.equal(c.importSummary,'Panel diagnostics');assert.equal(Object.keys(owner.getBoxScope().box.panelManager.panels).length,4);
+  assert.equal(c.importSummary.panelCount,4);assert.equal(c.importSummary.epoch,owner.getEpoch());
+  assert.equal(c.importSummary.sourceId,owner.getBoxScope().id);assert.equal(Object.keys(owner.getBoxScope().box.panelManager.panels).length,4);
   assert.equal(c.undoStack.length,1);assert.equal(c.redoStack.length,0);
   const next=c.importLock.acquire();assert.ok(next);c.importLock.release(next);
 });
