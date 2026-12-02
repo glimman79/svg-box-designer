@@ -14,8 +14,9 @@ export function previewContours(final: ReturnType<typeof buildFinalGeometry>, se
     settings.profileOffsetMm, settings.selectedProfileOffsetIds, settings.tapClearanceMm);
 }
 
-export const BoxSketchLayer = memo(function BoxSketchLayer({ definition, box, preview, working, highlighted }: {
+export const BoxSketchLayer = memo(function BoxSketchLayer({ definition, box, preview, working, highlighted, importWarningMembers }: {
   definition: SketchDefinition; box: BoxStateSource; preview?: ManufacturingGeometry; working: boolean; highlighted: boolean;
+  importWarningMembers?: ReadonlySet<string>;
 }) {
   const { sketch, operation } = definition;
   const { svgModel } = box;
@@ -29,7 +30,7 @@ export const BoxSketchLayer = memo(function BoxSketchLayer({ definition, box, pr
     data-highlighted={highlighted || undefined} data-working={working || undefined}
     color={approved ? neutralSketchColor(operation) : '#b9bfc5'}>
     <title>{sketch.name} · {sourceStatus(box)}</title>
-    <ReferenceSketch inBox sketch={sketch} excludeIds={excluded} />
+    <ReferenceSketch inBox sketch={sketch} excludeIds={excluded} importWarningMembers={importWarningMembers} />
     {preview && <g className={working ? 'final-contour-kerf-layer' : 'box-reference-contours'}>
       {preview.contours.map(c => <path key={c.id} className={c.kind === 'INNER' ? 'final-slot-path' : 'final-panel-path'} d={c.pathD} />)}
     </g>}

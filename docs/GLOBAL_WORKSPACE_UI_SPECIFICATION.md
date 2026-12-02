@@ -210,7 +210,7 @@ the whole workspace. The November 20 decision supersedes the earlier edit-only r
 
 Group Import, Open, Save, Export, Clear and relevant project-wide commands consistently
 in the top bar, separate from module tools. Preserve the approved Open control's
-**Open Project / Import SVG** distinction. Import is available in BOX and adds an editable Drawing Sketch without opening its editor. The derived source becomes current and the closed-panel import summary offers Panel Manager review. One global Undo step includes the Sketch, selection and History entry. Native Open is planned to restore the complete editable project with a fresh empty Undo tape. [Import contract](MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
+**Open Project / Import SVG** distinction. Import is available in BOX and adds an editable Drawing Sketch without opening its editor. The derived source becomes current. The compact import summary reports panels, repairs and open or invalid figures, including imports with zero panels. The BOX canvas colors only the unresolved members while the summary is visible. OK or Escape clears the highlight and opens Panel Manager review when panels are available. Review approval uses Apply. Source or workspace changes, Undo/Redo and Clear dismiss the import warning without adding history. One global Undo step includes the Sketch, selection and History entry. Native Open is planned to restore the complete editable project with a fresh empty Undo tape. [Import contract](MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
 
 Save preserves editable state, operations and relationships once native persistence
 exists; Export produces output and respects active/explicit scope and manufacturing

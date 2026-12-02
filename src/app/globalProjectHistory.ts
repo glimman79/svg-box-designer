@@ -13,7 +13,7 @@ import { boxStateFields, type BoxRestorationContext, type BoxStateCapture, type 
 import { createEmptySketch, DEFAULT_WORKSPACE, selectWorkspace, type ProjectDrawingDocument, type SupportedWorkspace, type WorkspaceId } from './drawingTypes';
 import type { PanelCompositionAuthorityMode } from './generatedGeometryAuthority';
 import type { SvgSketchGeometry } from '../svgSketchGeometry';
-import { populateSvgSketch, validateSvgSketchPanels } from './svgSketchImport';
+import { populateSvgSketch, summarizeSvgSketchImport, type SvgSketchImportSummary } from './svgSketchImport';
 
 type Module = ProjectTransactionMetadata['module'];
 export const workspaceForEdit = (module: Module) => module === 'box' ? 'construction' : 'drawing';
@@ -320,19 +320,23 @@ export function createGlobalProjectHistory(initial?: InitialProject, mode: Panel
     return publication.activeWorkspace === 'construction' && !publication.constructionDraft && owner.isCurrentBoxImport(token);
   }
 
-  function importSvgSketch(token: ReturnType<typeof owner.beginBoxImport>, geometry: SvgSketchGeometry): GlobalEditResult {
+  function importSvgSketch(token: ReturnType<typeof owner.beginBoxImport>, geometry: SvgSketchGeometry):
+    (ProjectTransactionResult & { outcome: 'accepted'; summary: SvgSketchImportSummary })
+    | { outcome: 'rejected' | 'noop'; error?: unknown } {
     const current = () => isCurrentBoxImport(token);
     if (!current()) return { outcome: 'rejected' };
-    return commit('box', 'Import SVG Sketch', tx => {
+    let summary!: SvgSketchImportSummary;
+    const result = commit('box', 'Import SVG Sketch', tx => {
       const id = 'sketch-' + newIdentityToken();
       appendSketch(tx, id, geometry);
       const frame = tx.getCandidate();
       const operation = frame.constructionOperations.at(-1)!;
       const boxSources = frame.boxSources!;
-      validateSvgSketchPanels(geometry, boxSources.sketches[operation.id].svgModel);
+      summary = summarizeSvgSketchImport(geometry, boxSources.sketches[operation.id].svgModel, operation.id);
       tx.update(candidate => ({ ...candidate, boxSources: { ...boxSources, selection: { id: operation.id } } }));
       return 'accept';
     }, current);
+    return result.outcome === 'accepted' ? { ...result, outcome: 'accepted', summary } : { ...result, outcome: result.outcome };
   }
 
   function traverse(direction: 'undo' | 'redo') {

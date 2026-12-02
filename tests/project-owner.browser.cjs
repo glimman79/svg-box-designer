@@ -1,6 +1,7 @@
 // Real production UI inputs. No project/store injection or test-only app hooks.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
   const page=await browser.newPage({viewport:{width:1366,height:768}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -17,10 +18,15 @@ const assert=require('node:assert/strict');
     await page.mouse.click(p.x,p.y);
   };
   try{
+    const mixed=fs.readFileSync('tests/fixtures/construction-two-panels.svg','utf8')
+      .replace('</svg>','<line x1="30" y1="95" x2="70" y2="95"/></svg>');
     for(const name of ['TB','W','S']){
       await page.goto(process.env.WORKSPACE_BROWSER_URL||'http://127.0.0.1:5173/');
-      await page.getByLabel('Import SVG into BOX / Construction',{exact:true}).setInputFiles('tests/fixtures/construction-two-panels.svg');
+      await page.getByLabel('Import SVG into BOX / Construction',{exact:true})
+        .setInputFiles({name:'panels-and-open-line.svg',mimeType:'image/svg+xml',buffer:Buffer.from(mixed)});
       const importSummary = page.getByRole('dialog',{name:'Panel Manager',exact:true});
+      await importSummary.getByText('Open or invalid figures: 1',{exact:true}).waitFor();
+      assert.equal(await page.locator('[data-import-warning-member]').count(),1);
       if (name === 'TB') {
         await importSummary.getByText('Panel count: 2',{exact:true}).waitFor();
         await page.keyboard.press('Escape');
@@ -88,6 +94,11 @@ const assert=require('node:assert/strict');
       await undo().click(); assert.equal(await first.count(),0);
       await redo().click(); assert.equal(await contours(),output);
       assert.equal(await first.getAttribute('data-operation-id'),firstId);
+      const [download]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Export',exact:true}).click()]);
+      const exported=fs.readFileSync(await download.path(),'utf8');
+      const exportedPaths=[...exported.matchAll(/<path d="([^"]+)"/g)].map(match=>match[1]);
+      assert.deepEqual(exportedPaths,await page.locator('.final-contour-kerf-layer .final-panel-path, .final-contour-kerf-layer .final-slot-path')
+        .evaluateAll(paths=>paths.map(path=>path.getAttribute('d'))));
       await tool(name).click(); await edge(2);
       const later=history.getByRole('button',{name:name+' Group 2 (Sketch 1)',exact:true});
       assert.equal(await later.count(),0);

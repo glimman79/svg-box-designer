@@ -24,7 +24,9 @@ const pairs = (y) => svg(`<rect x="-180" y="${y}" width="80" height="50"/><rect 
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(6000);
   const errors = [];
+  const externalRequests = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => { if (new URL(request.url()).origin !== new URL(url).origin) externalRequests.push(request.url()); });
   const button = (name, root = page) => root.getByRole('button', { name, exact: true });
   const click = (name, root) => button(name, root).click();
   const box = () => click('Box / Construction');
@@ -45,6 +47,7 @@ const pairs = (y) => svg(`<rect x="-180" y="${y}" width="80" height="50"/><rect 
   const setFile = content => page.getByLabel('Import SVG into BOX / Construction', { exact: true })
     .setInputFiles({ name: 'same.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(content) });
   const summary = page.getByRole('dialog', { name: 'Panel Manager', exact: true });
+  const warnings = boxSvg.locator('[data-import-warning-member]');
   const paths = id => boxSvg.locator(`[data-source-id="${id}"].box-reference .final-panel-path`).evaluateAll(nodes => nodes.map(e => e.getAttribute('d')));
   const lines = () => drawingSvg.locator('[data-sketch-line-id]').evaluateAll(elements => elements.map(
     element => ['x1', 'y1', 'x2', 'y2'].map(key => +element.getAttribute(key))));
@@ -91,7 +94,7 @@ const pairs = (y) => svg(`<rect x="-180" y="${y}" width="80" height="50"/><rect 
     await page.goto(url);
     await setFile(mixed);
     await summary.waitFor();
-    assert.match(await summary.innerText(), /Panel count: 4[\s\S]*Hole count: 1[\s\S]*Open chains: 1[\s\S]*Isolated: 1/);
+    assert.match(await summary.innerText(), /Panel count: 4[\s\S]*Hole count: 1[\s\S]*Open or invalid figures: 2/);
     await click('OK', summary);
     await overlay.getByText('P1 in P2', { exact: true }).waitFor();
     const first = await sketchId(1);
@@ -136,13 +139,109 @@ const pairs = (y) => svg(`<rect x="-180" y="${y}" width="80" height="50"/><rect 
     await reject(svg('<polygon points="0,0 20,0 20,20!"/>'), 'invalid number list');
     await reject(svg('<rect width="20%" height="10"/>'), 'unsupported length');
     await reject(svg('<rect width="20" height="10" transform="scale(0)"/>'), 'collapses');
-    await reject(svg('<rect width="20" height="10"/><line x1="0" y1="0" x2="-2" y2="-2"/>'), 'cannot transfer safely');
+    await reject(`<!DOCTYPE svg SYSTEM "https://example.com/unknown.dtd">${svg('<rect width="20" height="10"/>')}`, 'unsupported SVG DOCTYPE');
+    await reject(`<!DOCTYPE svg [<!ENTITY size "20">]>${svg('<rect width="&size;" height="10"/>')}`, 'entity declarations');
+    await reject(`<!DOCTYPE svg><!-- duplicate --><!DOCTYPE svg [<!ENTITY size "20">]>${svg('<rect width="&size;" height="10"/>')}`, 'more than one DOCTYPE');
+    await reject(`<?xml-stylesheet type="text/css" href="https://example.com/style.css"?>${svg('<rect width="20" height="10"/>')}`, 'external stylesheets');
+    await reject(svg('<g><?xml-stylesheet href="layout.css"?><rect width="20" height="10"/></g>'), 'external stylesheets');
+    await reject(svg('<style>@import "https://example.com/style.css";</style><rect width="20" height="10"/>'), 'unsupported SVG stylesheet');
+    await reject(svg('<style>.cut { transform: translateX(1px); }</style><rect class="cut" width="20" height="10"/>'), 'unsupported CSS');
+    await reject(svg('<rect width="20" height="10" onload="void 0"/>'), 'SVG event handler');
+    await reject(svg('<defs><rect id="base" width="20" height="10"/></defs><use href="#base"/>'), 'use.*unsupported');
     await setFile(svg('<path d="M0 0 L40 0 L40 40 L0 40 L0 .05"/>'));
-    await page.waitForFunction(() => document.querySelector('.notice')?.textContent.includes('Open chains: 1'));
-    assert.equal(await summary.count(), 0);
-    assert.equal(await boxSvg.locator('.box-reference').last().locator(':scope > .box-reference-members line').count(), 4);
+    await summary.getByText('Automatic repairs: 1', { exact: true }).waitFor();
+    assert.match(await summary.innerText(), /Panel count: 1[\s\S]*0.05 mm gap[\s\S]*\(0, 0.025\) mm/);
+    assert.equal(await warnings.count(), 0);
+    await click('OK', summary);
     assert.equal(await button('Export').isDisabled(), true);
-    console.log('PASS mounted conversion, shared endpoints, holes and nesting, atomic rejection, gap preservation, editable/repeated imports and exact import Undo/Redo');
+    const repairedRows = await rows();
+    const repairedMembers = boxSvg.locator('.box-reference').last().locator(':scope > .box-reference-members > line');
+    const repairedCoordinates = () => repairedMembers.evaluateAll(nodes => nodes.map(line =>
+      [line.x1.baseVal.value, line.y1.baseVal.value, line.x2.baseVal.value, line.y2.baseVal.value]));
+    const beforeRepairUndo = await repairedCoordinates();
+    await undo();
+    assert.deepEqual(await rows(), repairedRows.slice(0, -1));
+    await redo();
+    assert.deepEqual(await rows(), repairedRows);
+    assert.deepEqual(await repairedCoordinates(), beforeRepairUndo);
+    console.log('PASS mounted conversion, shared endpoints, holes and nesting, atomic rejection, repair, editable/repeated imports and exact import Undo/Redo');
+
+    await page.goto(url);
+    await page.getByLabel('Import SVG into BOX / Construction', { exact: true })
+      .setInputFiles('tests/fixtures/straight-import-seven-rectangles.svg');
+    await summary.getByText('Panel count: 7', { exact: true }).waitFor();
+    assert.match(await summary.innerText(), /Automatic repairs: 0[\s\S]*Open or invalid figures: 0/);
+    const headerSketch = await sketchId(1);
+    const horizontalWidths = await boxSvg.locator('.box-reference-members > line').evaluateAll(nodes =>
+      [...new Set(nodes.filter(line => line.y1.baseVal.value === line.y2.baseVal.value)
+        .map(line => Math.abs(line.x2.baseVal.value - line.x1.baseVal.value)))].filter(Boolean).sort((a, b) => a - b));
+    assert.deepEqual(horizontalWidths, [20, 25, 30, 35, 40, 45, 50]);
+    await approve();
+    const open = '<path d="M-50 -40 H-10 V0 H-50 V-25"/>';
+    await setFile(svg(`<rect x="-100" y="-70" width="20" height="20"/>${open}`));
+    await summary.getByText('Panel count: 1', { exact: true }).waitFor();
+    assert.match(await summary.innerText(), /Open contour \(15 mm gap\)/);
+    assert.deepEqual(await warnings.evaluateAll(nodes => nodes.map(line => [line.dataset.importWarningMember,
+      line.x1.baseVal.value, line.y1.baseVal.value, line.x2.baseVal.value, line.y2.baseVal.value])), [
+      ['line-import-5', -50, -40, -10, -40], ['line-import-6', -10, -40, -10, 0],
+      ['line-import-7', -10, 0, -50, 0], ['line-import-8', -50, 0, -50, -25],
+    ]);
+    await click('Fit', zoom);
+    const displayedWarning = await warnings.first().evaluate(line => {
+      const box = document.querySelector('.svg-import-summary').getBoundingClientRect();
+      const midpoint = new DOMPoint((line.x1.baseVal.value + line.x2.baseVal.value) / 2,
+        (line.y1.baseVal.value + line.y2.baseVal.value) / 2).matrixTransform(line.getScreenCTM());
+      return { stroke: getComputedStyle(line).stroke, covered: midpoint.x >= box.left && midpoint.x <= box.right
+        && midpoint.y >= box.top && midpoint.y <= box.bottom };
+    });
+    assert.deepEqual(displayedWarning, { stroke: 'rgb(180, 60, 21)', covered: false });
+    const beforeOk = await rows();
+    await click('OK', summary);
+    assert.deepEqual(await rows(), beforeOk);
+    assert.equal(await warnings.count(), 0);
+    assert.equal(await button('TB', page.getByLabel('Tool sidebar')).count(), 0, 'OK does not approve Panel Manager');
+    assert.equal(await boxSvg.locator('.box-reference').last().locator(':scope > .box-reference-members line').count(), 8);
+    await page.keyboard.press('Escape');
+    await setFile(svg(open));
+    await summary.getByText('Panel count: 0', { exact: true }).waitFor();
+    assert.equal(await warnings.count(), 4);
+    const openSketch = await sketchId(3);
+    const cameraBeforeUndo = await currentView(boxSvg);
+    await undo();
+    assert.equal(await summary.count(), 0);
+    assert.equal(await warnings.count(), 0);
+    await redo();
+    assert.equal(await sketchId(3), openSketch);
+    assert.deepEqual(await currentView(boxSvg), cameraBeforeUndo);
+    assert.equal(await summary.count(), 0);
+    assert.equal(await warnings.count(), 0);
+    await sketch(3).dblclick();
+    await click('Line');
+    await page.mouse.click(...await screenPoint(drawingSvg, -50, -25));
+    await page.mouse.click(...await screenPoint(drawingSvg, -50, -40));
+    await finish();
+    await box();
+    await tool('Panel Manager');
+    await overlay.getByLabel('Panels (1)', { exact: true }).waitFor();
+    assert.equal(await sketchId(1), headerSketch);
+    assert.equal(await sketchId(3), openSketch, 'closed figure reuses the imported Sketch and source');
+    assert.equal(await warnings.count(), 0);
+    await page.keyboard.press('Escape');
+    await setFile(svg('<line x1="20" y1="-30" x2="45" y2="-30"/>'));
+    await summary.getByText('Panel count: 0', { exact: true }).waitFor();
+    assert.equal(await warnings.count(), 1);
+    await click('Panel Manager (Sketch 1)', history);
+    assert.equal(await summary.count(), 0);
+    assert.equal(await warnings.count(), 0);
+    assert.equal(await page.getByRole('combobox', { name: 'Panel source' }).inputValue(), headerSketch);
+    await setFile(svg('<line x1="20" y1="-30" x2="45" y2="-30"/>'));
+    await summary.getByText('Panel count: 0', { exact: true }).waitFor();
+    await click('Clear');
+    await click('Clear Without Saving', page.getByRole('dialog', { name: 'Clear entire project?', exact: true }));
+    assert.equal(await summary.count(), 0);
+    assert.equal(await warnings.count(), 0);
+    assert.deepEqual(externalRequests, [], 'header and styles did not request external resources');
+    console.log('PASS seven-rectangle CAD header, warning geometry and acknowledgement, open-only Undo/Redo, and later Drawing closure for review');
 
     await page.goto(url);
     await setFile(pairs(-80));

@@ -8,7 +8,7 @@ Merged #657 was browser-tested and accepted by the user. Groups, standalone conn
 
 ## Imported Sketch sources
 
-**Pending user browser acceptance.** A successful straight SVG import creates a finished Drawing Sketch and selects its derived BOX source. Its Panel Manager approval, TB/W/S membership, manufacturing settings and export follow the Sketch source rules. Earlier approved sources, including legacy independent SVG, retain their definitions and output. [Import contract](MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
+**Pending user browser acceptance.** A successful straight SVG import creates a finished Drawing Sketch and selects its derived BOX source. Valid closed panels follow the Sketch source rules for Panel Manager approval, TB/W/S membership, manufacturing settings and export. Unresolved straight members remain editable in Drawing and outside the manufacturing projection. Earlier approved sources, including legacy independent SVG, retain their definitions and output. [Import contract](MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
 
 ## Automatic Apply on OK
 

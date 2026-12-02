@@ -529,7 +529,9 @@ const addRawClosedContour = (
 
 const distanceBetweenPoints = (first: Point, second: Point): number => Math.hypot(first.x - second.x, first.y - second.y);
 
-export const linesIntersect = (a: SvgEdge | TopologySegment, b: SvgEdge | TopologySegment, tolerance = closedLoopTolerance): boolean => {
+type SegmentEndpoints = Pick<SvgEdge, 'start' | 'end'>;
+
+export const linesIntersect = (a: SegmentEndpoints, b: SegmentEndpoints, tolerance = closedLoopTolerance): boolean => {
   const cross = (p: Point, q: Point, r: Point) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
   const between = (p: Point, q: Point, r: Point) => Math.min(p.x, r.x) - tolerance <= q.x && q.x <= Math.max(p.x, r.x) + tolerance
     && Math.min(p.y, r.y) - tolerance <= q.y && q.y <= Math.max(p.y, r.y) + tolerance;
@@ -545,11 +547,11 @@ export const linesIntersect = (a: SvgEdge | TopologySegment, b: SvgEdge | Topolo
   return (d1 > 0) !== (d2 > 0) && (d3 > 0) !== (d4 > 0);
 };
 
-export const buildTopologyGraph = (segments: SvgEdge[], toleranceMm = IMPORT_REPAIR_CANDIDATE_TOLERANCE_MM): TopologyGraph => {
+export const buildTopologyGraph = (segments: SvgEdge[], toleranceMm = IMPORT_REPAIR_CANDIDATE_TOLERANCE_MM,
+  pointIdentity?: (edge: SvgEdge, end: 'start' | 'end') => string): TopologyGraph => {
   const nodes: TopologyNode[] = [];
   const exactNodes = new Map<string, TopologyNode>();
-  const findOrCreateNode = (point: Point): TopologyNode => {
-    const key = `${point.x},${point.y}`;
+  const findOrCreateNode = (point: Point, key = `${point.x},${point.y}`): TopologyNode => {
     const existing = toleranceMm === 0 ? exactNodes.get(key) : nodes.find((node) => distanceBetweenPoints(node.point, point) <= toleranceMm);
     if (existing) return existing;
     const node: TopologyNode = { id: `node-${nodes.length + 1}`, point, degree: 0, connectedSegmentIds: [], connectedNodeIds: [] };
@@ -559,8 +561,8 @@ export const buildTopologyGraph = (segments: SvgEdge[], toleranceMm = IMPORT_REP
   };
 
   const topologySegments = segments.map((segment) => {
-    const startNode = findOrCreateNode(segment.start);
-    const endNode = findOrCreateNode(segment.end);
+    const startNode = findOrCreateNode(segment.start, pointIdentity?.(segment, 'start'));
+    const endNode = findOrCreateNode(segment.end, pointIdentity?.(segment, 'end'));
     const topologySegment: TopologySegment = {
       id: segment.id,
       sourceElementId: segment.source,
@@ -814,11 +816,11 @@ export const getSignedArea = (contour: Point[]): number => (
   }, 0) / 2
 );
 
-const boundsContainBounds = (outer: SourceBounds, inner: SourceBounds): boolean => (
-  inner.minX > outer.minX + closedLoopTolerance
-  && inner.maxX < outer.maxX - closedLoopTolerance
-  && inner.minY > outer.minY + closedLoopTolerance
-  && inner.maxY < outer.maxY - closedLoopTolerance
+const boundsContainBounds = (outer: SourceBounds, inner: SourceBounds, margin = closedLoopTolerance): boolean => (
+  inner.minX > outer.minX + margin
+  && inner.maxX < outer.maxX - margin
+  && inner.minY > outer.minY + margin
+  && inner.maxY < outer.maxY - margin
 );
 
 const boundsOverlap = (first: SourceBounds, second: SourceBounds): boolean => !(
@@ -847,9 +849,37 @@ const pointInContour = (point: Point, contour: Point[]): boolean => {
   return inside;
 };
 
-const contourContainsContour = (outer: ClosedLoop, inner: ClosedLoop): boolean => (
-  boundsContainBounds(outer.bounds, inner.bounds) && inner.contour.every((point) => pointInContour(point, outer.contour))
+const contourContainsContour = (outer: ClosedLoop, inner: ClosedLoop, exact: boolean): boolean => (
+  boundsContainBounds(outer.bounds, inner.bounds, exact ? 0 : closedLoopTolerance)
+  && inner.contour.every((point) => pointInContour(point, outer.contour))
+  && (!exact || !straightContoursIntersect(outer.contour, inner.contour))
 );
+
+export function straightContoursIntersect(first: Point[], second: Point[]) {
+  return first.some((start, i) => second.some((other, j) => linesIntersect(
+    { start, end: first[(i + 1) % first.length] }, { start: other, end: second[(j + 1) % second.length] }, 0)));
+}
+
+export function straightContourContainsOrTouches(outer: Point[], inner: Point[]) {
+  const bounds = getPointsBounds(outer)!;
+  return inner.every(point => point.x >= bounds.minX && point.x <= bounds.maxX
+    && point.y >= bounds.minY && point.y <= bounds.maxY
+    && (pointInContour(point, outer) || outer.some((start, i) => linesIntersect(
+      { start, end: outer[(i + 1) % outer.length] }, { start: point, end: point }, 0))));
+}
+
+/** Graph classification checks nonadjacent intersections. Adjacent edges may
+ * also retrace one another, even in a cycle with distinct point IDs. */
+export function hasUsableStraightContour(points: Point[]) {
+  const area = getSignedArea(points);
+  return points.length >= 3 && Number.isFinite(area) && Math.abs(area) > 1e-6
+    && new Set(points.map(({ x, y }) => `${x},${y}`)).size === points.length
+    && points.every((point, i) => {
+      const previous = points[(i + points.length - 1) % points.length], next = points[(i + 1) % points.length];
+      const ax = point.x - previous.x, ay = point.y - previous.y, bx = next.x - point.x, by = next.y - point.y;
+      return ax * by !== ay * bx || ax * bx + ay * by >= 0;
+    });
+}
 
 const getLoopDepth = (loop: ClosedLoop, loopById: Map<string, ClosedLoop>): number => {
   let depth = 0;
@@ -887,16 +917,17 @@ const createSvgPanel = (
   return panel;
 };
 
-const buildContainmentTree = (loops: ClosedLoop[], diagnostics?: ImportDiagnostics): ClosedLoop[] => {
+const buildContainmentTree = (loops: ClosedLoop[], diagnostics?: ImportDiagnostics, exact = false): ClosedLoop[] => {
   loops.forEach((loop) => {
-    const containers = loops.filter((candidate) => candidate.id !== loop.id && contourContainsContour(candidate, loop));
+    const containers = loops.filter((candidate) => candidate.id !== loop.id && contourContainsContour(candidate, loop, exact));
     const parentLoop = containers.sort((first, second) => Math.abs(first.signedArea) - Math.abs(second.signedArea))[0];
     loop.parentLoopId = parentLoop?.id;
   });
 
   loops.forEach((loop, index) => {
     loops.slice(index + 1).forEach((other) => {
-      if (!boundsOverlap(loop.bounds, other.bounds) || contourContainsContour(loop, other) || contourContainsContour(other, loop)) return;
+      if (!diagnostics || !boundsOverlap(loop.bounds, other.bounds)
+        || contourContainsContour(loop, other, exact) || contourContainsContour(other, loop, exact)) return;
       const message = boundsTouch(loop.bounds, other.bounds) ? 'Touching loop detected; no containment relationship was assigned.' : 'Overlapping loop detected; no containment relationship was assigned.';
       loop.diagnostics.push(message);
       other.diagnostics.push(message);
@@ -961,7 +992,7 @@ const buildPanelsFromClosedLoops = (loops: ClosedLoop[]): SvgPanel[] => {
   return panels;
 };
 
-export const createSvgPanelsFromClosedContours = (rawGeometry: RawImportedGeometry): SvgPanel[] => {
+export const createSvgPanelsFromClosedContours = (rawGeometry: RawImportedGeometry, exactContainment = false): SvgPanel[] => {
   const loops: ClosedLoop[] = [];
   const addLoop = (contour: Point[], bounds: SourceBounds | undefined, edgeIds: string[]) => {
     if (!bounds) return;
@@ -1005,13 +1036,7 @@ export const createSvgPanelsFromClosedContours = (rawGeometry: RawImportedGeomet
     diagnostics.topologyPanelsCreated = topologyPanelsCreated;
   }
 
-  return buildPanelsFromClosedLoops(buildContainmentTree(loops, diagnostics));
-};
-
-export const analyzeStraightSvgContours = (geometry: RawImportedGeometry, edges: SvgEdge[]) => {
-  const raw = repairRawImportedGeometry(geometry, edges, 0);
-  const panels = createSvgPanelsFromClosedContours(raw);
-  return { panels, importDiagnostics: raw.diagnostics! };
+  return buildPanelsFromClosedLoops(buildContainmentTree(loops, diagnostics, exactContainment));
 };
 
 const parsePathSegments = (pathData: string | null, source: string, edges: SvgEdge[], rawGeometry: RawImportedGeometry) => {

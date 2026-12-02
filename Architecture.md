@@ -4,6 +4,8 @@
 
 A legacy independent SVG retains its existing BOX state. Each Drawing Sketch operation supplies an independent BOX state with a derived millimetre geometry model. Drawing owns all editable entities and solved positions, including supported straight SVG imports. The adapter directs Panel Manager, construction, manufacturing settings and output to the inspected or working source. The generators, composition, FinalGeometry and compensation operate on that source only.
 
+SVG import compatibility and repair is pending user browser acceptance. The import parser discards standard DTD declarations before XML parsing and reads detached straight geometry. It closes safe gaps up to 0.1 mm after conversion by assigning both affected ends one native point. Explicitly closed SVG contours keep their own point identities where their coordinates touch. The shared Sketch-to-BOX projection determines panel membership and excludes incomplete or invalid boundaries. The import result carries the diagnosed member IDs for a temporary canvas highlight. [Import contract](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
+
 The project transaction validates changes to Sketch-owned assignments against current panel edges. A Drawing edit updates the permanent operation and its derived source in the same frame. Compatible Drawing edits regenerate from the applied input stamp in the same transaction, preserving working output and recording diagnostics for blocked construction. Topology changes require review. The previous frame survives for exact Undo and Redo. [Panel provenance and limitations](docs/MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#drawing-panel-sources)
 
 ### Canvas presentation and export

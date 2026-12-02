@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<?export-info creator="Synthetic regression fixture"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" width="240mm" height="100mm" viewBox="0 0 240 100"
+  style="shape-rendering:geometricPrecision; text-rendering:geometricPrecision; image-rendering:optimizeQuality; fill-rule:evenodd; clip-rule:evenodd">
+  <title>Seven rectangles</title>
+  <metadata><rdf:RDF/></metadata>
+  <defs>
+    <style type="text/css"><![CDATA[.cut { fill: none; stroke: #222; stroke-width: 0.25; }]]></style>
+  </defs>
+  <g class="cut" transform="translate(5 5)">
+    <rect width="20" height="30"/>
+    <rect x="30" width="25" height="30"/>
+    <rect x="65" width="30" height="30"/>
+    <rect x="105" width="35" height="30"/>
+    <rect x="150" width="40" height="30"/>
+    <rect y="45" width="45" height="30"/>
+    <rect x="55" y="45" width="50" height="30"/>
+  </g>
+</svg>

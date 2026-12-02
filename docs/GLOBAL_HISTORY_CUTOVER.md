@@ -37,7 +37,7 @@ Opening Manufacturing shows its workflow row immediately. Its initial order is a
 
 ## Source, Apply and Clear
 
-A successful changed SVG import is one BOX transition. Parsing happens once before admission. Existing connection definitions survive source replacement. Dependent assignments, groups, settings, Panel Manager and applied output take their normal import values. Undo and Redo restore both original sources and their accepted data without reparsing. A failed or superseded import preserves both stacks. The file input is reset on selection so the same file can be retried. Reimporting equivalent source and dependent data is a no-op.
+Every successful SVG import is one BOX transition that appends a native Sketch and selects its derived source. Parsing and approved endpoint repair run once before publication. Earlier sources keep their accepted settings and output. Undo and Redo restore the exact stored frame without reparsing or restoring the temporary warning. A failed or superseded import preserves both stacks. The file input is reset on selection so the same file can be imported again as a new Sketch. [Import contract](MULTI_SKETCH_UNFOLD_BOX_ARCHITECTURE.md#unified-svg-to-sketch-import)
 
 Pending panel thickness, default acceptance, Panel Manager Apply, manufacturing settings and a changed Geometry Apply are independently reversible. Apply still validates and runs the existing generators. Exact equality of operations, output and metadata except the creation timestamp permits reuse of the previous snapshot. A change in an applied settings stamp can therefore create one step even when the preview already reflects the current draft value. No geometric tolerance was added.
 
